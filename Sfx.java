@@ -15,6 +15,8 @@ public final class Sfx {
         float[] data;
         if(name.equals("crash")) data = crash();
         else if(name.equals("clear")) data = clear();
+        else if(name.equals("select")) data = select();
+        else if(name.equals("play")) data = play();
         else data = set();
         try{
             FileOutputStream out = new FileOutputStream(f);
@@ -61,6 +63,31 @@ public final class Sfx {
         for(int i=0;i<n;i++){
             float t = i/(float)RATE;
             s[i] = (float)Math.sin(2*Math.PI*1500*t) * (float)Math.exp(-t*55) * 0.5f;
+        }
+        return s;
+    }
+
+    private static float[] select(){
+        int n=(int)(RATE*0.05f);
+        float[] s=new float[n];
+        for(int i=0;i<n;i++){
+            float t=i/(float)RATE;
+            s[i]=(float)Math.sin(2*Math.PI*920*t)*(float)Math.exp(-t*90)*0.35f;
+        }
+        return s;
+    }
+
+    private static float[] play(){
+        int n=(int)(RATE*0.30f);
+        float[] s=new float[n];
+        float lp=0;
+        for(int i=0;i<n;i++){
+            float t=i/(float)RATE;
+            float env=(float)Math.exp(-t*9);
+            float noise=(float)(Math.random()*2-1);
+            lp=lp*0.93f+noise*0.07f;
+            float tone=(float)Math.sin(2*Math.PI*(420+520*t)*t)*0.35f;
+            s[i]=(lp*0.5f+tone)*env*0.7f;
         }
         return s;
     }

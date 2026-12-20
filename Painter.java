@@ -6,6 +6,9 @@ public class Painter {
     public float playCx,playCy,playR;
     public float undoCx,undoCy,clearCx,clearCy,btnR;
     public float topBarH;
+    public final float[] tileX=new float[12], tileY=new float[12];
+    public float tileW,tileH;
+    public float backCx,backCy,backR;
 
     private float[] sxa=new float[4096], sya=new float[4096];
 
@@ -25,7 +28,27 @@ public class Painter {
         btnR=playR*0.60f;
         undoCx=playCx-playR*2.35f; undoCy=playCy;
         clearCx=playCx+playR*2.35f; clearCy=playCy;
+        backCx=w*0.11f; backCy=topBarH*0.56f; backR=h*0.024f;
+
+        float gap=w*0.035f;
+        tileW=(w*0.86f-gap*2f)/3f;
+        tileH=tileW*0.95f;
+        float gridLeft=(w-(tileW*3f+gap*2f))*0.5f;
+        float menuTop=h*0.235f;
+        float rowGap=h*0.020f;
+        for(int i=0;i<12;i++){
+            int row=i/3, col=i%3;
+            tileX[i]=gridLeft+col*(tileW+gap);
+            tileY[i]=menuTop+row*(tileH+rowGap)+(row>=2?h*0.055f:0f);
+        }
     }
+
+    public int menuTileAt(float x,float y){
+        for(int i=0;i<12;i++)
+            if(x>=tileX[i]&&x<=tileX[i]+tileW&&y>=tileY[i]&&y<=tileY[i]+tileH) return i;
+        return -1;
+    }
+    public boolean onBack(float x,float y){ return Geo.dist(x,y,backCx,backCy)<backR*1.5f; }
 
     public float sx(float bx){ return boardLeft+bx*scale; }
     public float sy(float by){ return boardTop+by*scale; }
@@ -48,6 +71,7 @@ public class Painter {
     }
 
     public void paintStatic(Canvas2D c,Game g){
+        if(g.state==Game.ST_MENU){ drawMenu(c,g); return; }
         c.fillRect(0,0,w,h,Palette.BG_OUT);
         c.fillRoundRect(boardLeft,boardTop,boardSize,boardSize,boardSize*0.035f,Palette.BG_BOARD);
         c.save();
@@ -62,6 +86,7 @@ public class Painter {
     }
 
     public void paintDynamic(Canvas2D c,Game g){
+        if(g.state==Game.ST_MENU) return;
         c.save();
         c.clipRect(boardLeft,boardTop,boardSize,boardSize);
         drawRoutes(c,g);
@@ -72,6 +97,7 @@ public class Painter {
     }
 
     public void paintUI(Canvas2D c,Game g){
+        if(g.state==Game.ST_MENU) return;
         drawTop(c,g);
         drawPlay(c,g);
         drawSmallButtons(c,g);
@@ -233,9 +259,53 @@ public class Painter {
         c.fillCircle(cx,cy,boardSize*0.035f*(0.6f+k*0.6f),Palette.alpha(Palette.CRASH,0.55f*(1f-k)));
     }
 
+    private void star(Canvas2D c,float cx,float cy,float r,int color){
+        for(int i=0;i<10;i++){
+            double a1=Math.toRadians(-90+i*36), a2=Math.toRadians(-90+(i+1)*36);
+            float r1=(i%2==0)?r:r*0.44f;
+            float r2=((i+1)%2==0)?r:r*0.44f;
+            c.fillTriangle(cx,cy,
+                cx+(float)Math.cos(a1)*r1, cy+(float)Math.sin(a1)*r1,
+                cx+(float)Math.cos(a2)*r2, cy+(float)Math.sin(a2)*r2, color);
+        }
+    }
+
+    private void drawMenu(Canvas2D c,Game g){
+        c.fillRect(0,0,w,h,Palette.BG_OUT);
+        c.drawText("مرور",w*0.5f,h*0.095f,h*0.055f,Palette.TEXT,1,true);
+        c.drawText("ارسم طريق كل سيارة قبل ما تتحرك",w*0.5f,h*0.145f,h*0.023f,Palette.TEXT_DIM,1,false);
+        c.drawText("الحي الأول",w*0.5f,tileY[0]-h*0.022f,h*0.022f,Palette.TEXT_DIM,1,false);
+        c.drawText("الحي الثاني",w*0.5f,tileY[6]-h*0.022f,h*0.022f,Palette.TEXT_DIM,1,false);
+        for(int i=0;i<12;i++){
+            boolean unlocked=g.isUnlocked(i);
+            int s=g.stars[i];
+            int bg = unlocked ? 0xFFFFFFFF : 0xFFE9E5DB;
+            c.fillRoundRect(tileX[i]+2*scale,tileY[i]+4*scale,tileW,tileH,tileW*0.14f,0x12000000);
+            c.fillRoundRect(tileX[i],tileY[i],tileW,tileH,tileW*0.14f,bg);
+            c.strokeRoundRect(tileX[i],tileY[i],tileW,tileH,tileW*0.14f,2f,Palette.BUILDING_EDGE);
+            float cx=tileX[i]+tileW*0.5f, cy=tileY[i]+tileH*0.40f;
+            if(unlocked){
+                c.drawText(String.valueOf(i+1),cx,cy+tileH*0.13f,tileH*0.34f,Palette.TEXT,1,true);
+                for(int k=0;k<3;k++){
+                    float sx0=cx+(k-1)*tileW*0.20f;
+                    int col=(k<s)?0xFFE8A33D:0xFFDAD5C7;
+                    star(c,sx0,tileY[i]+tileH*0.76f,tileW*0.085f,col);
+                }
+            } else {
+                float lw=tileW*0.16f, lh=tileH*0.20f;
+                c.fillRoundRect(cx-lw*0.5f,cy-lh*0.1f,lw,lh*0.9f,lw*0.25f,0xFFBFB9AA);
+                c.strokeCircle(cx,cy-lh*0.15f,lw*0.42f,3f*scale,0xFFBFB9AA);
+            }
+        }
+        c.drawText("نجومك: "+g.totalStars()+" من 36",w*0.5f,h*0.955f,h*0.021f,Palette.TEXT_DIM,1,false);
+    }
+
     private void drawTop(Canvas2D c,Game g){
         String label="المستوى "+(g.levelIndex+1)+" / "+g.levels.length;
         c.drawText(label,w*0.5f,topBarH*0.56f,h*0.026f,Palette.TEXT,1,true);
+        c.fillCircle(backCx,backCy,backR,0xFFE7E3D9);
+        float ba=backR*0.42f;
+        c.fillTriangle(backCx-ba*0.7f,backCy,backCx+ba*0.25f,backCy-ba,backCx+ba*0.25f,backCy+ba,Palette.TEXT);
         String hint=null;
         if(g.needRoutesFlash>0) hint="كل سيارة بدها طريق";
         else if(g.state==Game.ST_PLAN&&!g.level.hint.isEmpty()) hint=g.level.hint;
@@ -284,8 +354,13 @@ public class Painter {
     private void drawDone(Canvas2D c,Game g){
         if(g.state==Game.ST_CLEAR){
             float a=Math.min(1f,g.clearTimer/0.16f);
-            c.fillRoundRect(boardLeft+boardSize*0.22f,boardTop+boardSize*0.40f,boardSize*0.56f,boardSize*0.20f,boardSize*0.05f,Palette.alpha(0xFF2FA05A,0.92f*a));
-            c.drawText("تم",boardLeft+boardSize*0.5f,boardTop+boardSize*0.40f+boardSize*0.145f,boardSize*0.105f,Palette.alpha(0xFFFFFFFF,a),1,true);
+            float by=boardTop+boardSize*0.36f;
+            c.fillRoundRect(boardLeft+boardSize*0.16f,by,boardSize*0.68f,boardSize*0.28f,boardSize*0.05f,Palette.alpha(0xFF2FA05A,0.94f*a));
+            c.drawText("تم",boardLeft+boardSize*0.5f,by+boardSize*0.115f,boardSize*0.095f,Palette.alpha(0xFFFFFFFF,a),1,true);
+            for(int k=0;k<3;k++){
+                int col=(k<g.lastStars)?0xFFFFD36A:Palette.alpha(0xFFFFFFFF,0.35f);
+                star(c,boardLeft+boardSize*0.5f+(k-1)*boardSize*0.11f,by+boardSize*0.205f,boardSize*0.045f,Palette.alpha(col,a));
+            }
         }
         if(g.state==Game.ST_DONE){
             c.fillRect(0,0,w,h,0xF2FBFAF7);

@@ -17,6 +17,22 @@ public class Preview {
         Game g=new Game(levels);
         g.loadLevel(li);
 
+        if(mode.equals("menu")){
+            g.openMenu();
+            g.stars[0]=3; g.stars[1]=2; g.stars[2]=3; g.stars[3]=1; g.stars[4]=2; g.stars[5]=3; g.stars[6]=2;
+            g.levelIndex=6;
+            Painter pm=new Painter(); pm.layout(W,H);
+            BufferedImage im0=new BufferedImage(W,H,BufferedImage.TYPE_INT_RGB);
+            Graphics2D gr0=im0.createGraphics();
+            gr0.setColor(new Color(0xFFFBFAF7)); gr0.fillRect(0,0,W,H);
+            pm.paintStatic(new Java2DCanvas(gr0),g);
+            pm.paintDynamic(new Java2DCanvas(gr0),g);
+            pm.paintUI(new Java2DCanvas(gr0),g);
+            gr0.dispose();
+            ImageIO.write(im0,"png",new File(out));
+            System.out.println("wrote "+out+" (menu)");
+            return;
+        }
         boolean useSolution = !(mode.equals("naive")||mode.equals("crash")||mode.equals("slow"));
         if(useSolution) loadSolution(g,li);
         else {
@@ -57,7 +73,7 @@ public class Preview {
                 if(mode.equals("crash")&&g.state==Game.ST_CRASH&&g.crashTimer>0.10f) break;
                 if(mode.equals("slow")&&g.slowMo&&g.state==Game.ST_PLAY&&t>target) break;
                 if(mode.equals("play")&&t>=target) break;
-                if(mode.equals("clear")&&g.state==Game.ST_CLEAR) break;
+                if(mode.equals("clear")&&g.state==Game.ST_CLEAR){ for(int q=0;q<12;q++) g.update(1f/60f); break; }
             }
         }
 

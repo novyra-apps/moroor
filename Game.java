@@ -1,7 +1,7 @@
 package app.novyra.moroor;
 
 public class Game {
-    public static final int ST_PLAN=0, ST_PLAY=1, ST_CRASH=2, ST_CLEAR=3, ST_DONE=4;
+    public static final int ST_PLAN=0, ST_PLAY=1, ST_CRASH=2, ST_CLEAR=3, ST_DONE=4, ST_MENU=5;
     public static final float CAR_R=23f;
     public static final float CRASH_HOLD=0.42f;
     public static final float CLEAR_HOLD=0.85f;
@@ -34,11 +34,23 @@ public class Game {
     public int maxLevelReached;
     public int[] drawOrder=new int[8];
     public int drawCount=0;
+    public int[] stars;
+    public int lastStars;
+    public int retries;
+    private int tick;
+    public boolean evSelect, evPlay;
 
     public Game(Level[] levels){
         this.levels=levels;
+        this.stars=new int[levels.length];
         loadLevel(0);
+        state=ST_MENU;
     }
+
+    public void openMenu(){ state=ST_MENU; }
+    public boolean isUnlocked(int i){ return i<=0 || (i<stars.length && stars[i-1]>0); }
+    public int totalStars(){ int s=0; for(int v: stars) s+=v; return s; }
+    public float par(){ return 8f + levelIndex*0.4f; }
 
     public void loadLevel(int idx){
         levelIndex=idx;
@@ -49,6 +61,7 @@ public class Game {
         state=ST_PLAN; playTime=0; crashTimer=0; clearTimer=0; slowMo=false;
         slowA=-1; slowB=-1; crashA=-1; crashB=-1;
         selected=-1; drawing=false; draftN=0; draftRoute=null; invalidRoute=null; invalidFlash=0; hintTimer=0; drawCount=0;
+        retries=0; lastStars=0;
     }
 
     public void restartAll(){
@@ -74,7 +87,7 @@ public class Game {
         if(state!=ST_PLAN) return;
         if(!allHaveRoutes()){ needRoutesFlash=1.1f; evNeedRoutes=true; return; }
         for(int i=0;i<t.length;i++){ t[i]=0; arrived[i]=false; }
-        playTime=0; slowMo=false; slowA=-1; slowB=-1; state=ST_PLAY;
+        playTime=0; slowMo=false; slowA=-1; slowB=-1; state=ST_PLAY; evPlay=true;
     }
 
     private void resetCars(){
@@ -85,6 +98,7 @@ public class Game {
     public void update(float dt){
         if(dt>0.06f) dt=0.06f;
         time+=dt;
+        if(state==ST_MENU){ return; }
         if(invalidFlash>0) invalidFlash=Math.max(0,invalidFlash-dt*1.6f);
         if(needRoutesFlash>0) needRoutesFlash=Math.max(0,needRoutesFlash-dt);
         if(state==ST_PLAN) hintTimer+=dt;
@@ -101,7 +115,10 @@ public class Game {
                     if(t[i]>=routes[i].length-0.001f) arrived[i]=true;
                 }
             }
-            if(!slowMo){
+            boolean moving=false;
+            for(int i=0;i<level.cars.length;i++) if(!arrived[i]) { moving=true; break; }
+            tick++;
+            if(!slowMo && moving && (tick&1)==0){
                 int[] p=predict(1.25f);
                 if(p!=null){ slowMo=true; slowA=p[0]; slowB=p[1]; }
             }
@@ -110,8 +127,12 @@ public class Game {
                 crashA=col[0]; crashB=col[1];
                 crashX=(routes[col[0]].xAt(t[col[0]])+routes[col[1]].xAt(t[col[1]]))*0.5f;
                 crashY=(routes[col[0]].yAt(t[col[0]])+routes[col[1]].yAt(t[col[1]]))*0.5f;
-                state=ST_CRASH; crashTimer=0; slowMo=false; evCrash=true;
+                state=ST_CRASH; crashTimer=0; slowMo=false; retries++; evCrash=true;
             } else if(allArrived()){
+                float par=par();
+                int st=(retries==0 && playTime<=par)?3:((retries==0||playTime<=par)?2:1);
+                lastStars=st;
+                if(st>stars[levelIndex]) stars[levelIndex]=st;
                 state=ST_CLEAR; clearTimer=0; evClear=true;
             }
         } else if(state==ST_CRASH){
@@ -173,7 +194,7 @@ public class Game {
     // ---------------- input ----------------
 
     public void touchDown(float bx,float by){
-        if(state==ST_DONE){ restartAll(); return; }
+        if(state==ST_DONE){ state=ST_MENU; return; }
         if(state!=ST_PLAN) return;
         int best=-1; float bd=1e9f;
         for(int i=0;i<level.cars.length;i++){
@@ -183,7 +204,7 @@ public class Game {
             if(d<195f && d<bd){ bd=d; best=i; }
         }
         if(best>=0){
-            selected=best; drawing=true; draftN=0; invalidRoute=null; invalidFlash=0;
+            selected=best; drawing=true; draftN=0; invalidRoute=null; invalidFlash=0; evSelect=true;
             addDraft(bx,by);
         } else {
             selected=-1;
