@@ -68,4 +68,120 @@ public final class RouteUtil {
         xs[r.n]=ex+nx*70f; ys[r.n]=ey+ny*70f;
         return new Route(xs,ys,r.n+1);
     }
+
+    /** Straight-line assist: lock a run to horizontal or vertical when the finger is close. */
+    static Route assist(Route r){
+        if(r==null||r.n<2) return r;
+        float[] xs=new float[r.n], ys=new float[r.n];
+        int n=0;
+        xs[n]=r.xs[0]; ys[n]=r.ys[0]; n++;
+        for(int i=1;i<r.n;i++){
+            float lx=xs[n-1], ly=ys[n-1];
+            float x=r.xs[i], y=r.ys[i];
+            float dx=Math.abs(x-lx), dy=Math.abs(y-ly);
+            if(dx>1e-3f && dy<dx*0.20f) y=ly;
+            else if(dy>1e-3f && dx<dy*0.20f) x=lx;
+            xs[n]=x; ys[n]=y; n++;
+        }
+        return new Route(xs,ys,n);
+    }
+
+    private static float[] pushOut(float px,float py,Level lv){
+        float x=px, y=py;
+        for(int pass=0;pass<2;pass++){
+            for(Level.Building b: lv.buildings){
+                float pad=17f;
+                float x0=b.x-pad, y0=b.y-pad, x1=b.x+b.w+pad, y1=b.y+b.h+pad;
+                if(x>x0&&x<x1&&y>y0&&y<y1){
+                    float dl=x-x0, dr=x1-x, dt=y-y0, db=y1-y;
+                    float m=Math.min(Math.min(dl,dr),Math.min(dt,db));
+                    if(m==dl) x=x0; else if(m==dr) x=x1; else if(m==dt) y=y0; else y=y1;
+                }
+            }
+            for(Level.Island is: lv.islands){
+                float rr=is.r+11f;
+                float dx=x-is.x, dy=y-is.y;
+                float d=(float)Math.sqrt(dx*dx+dy*dy);
+                if(d<rr){
+                    if(d<0.01f){ x=is.x+rr; y=is.y; }
+                    else { x=is.x+dx/d*rr; y=is.y+dy/d*rr; }
+                }
+            }
+        }
+        return new float[]{x,y};
+    }
+
+    private static boolean insideObstacle(float x,float y,Level lv){
+        for(Level.Building b: lv.buildings)
+            if(Geo.rectContains(b.x-15,b.y-15,b.w+30,b.h+30,x,y)) return true;
+        for(Level.Island is: lv.islands)
+            if(Geo.dist(x,y,is.x,is.y)<is.r+9f) return true;
+        return false;
+    }
+
+    /** Nudge a route out of buildings and islands instead of rejecting it. */
+    public static Route repair(Route r,Level lv){
+        if(r==null) return null;
+        java.util.ArrayList<float[]> pts=new java.util.ArrayList<>();
+        for(int i=0;i<r.n;i++){
+            float[] q=pushOut(r.xs[i],r.ys[i],lv);
+            pts.add(q);
+        }
+        for(int pass=0;pass<3;pass++){
+            java.util.ArrayList<float[]> out=new java.util.ArrayList<>();
+            out.add(pts.get(0));
+            boolean changed=false;
+            for(int i=1;i<pts.size();i++){
+                float[] a=pts.get(i-1), b=pts.get(i);
+                float len=Geo.dist(a[0],a[1],b[0],b[1]);
+                int steps=Math.max(1,(int)(len/10f));
+                float[] hit=null;
+                for(int k=1;k<=steps;k++){
+                    float f=(float)k/steps;
+                    float x=a[0]+(b[0]-a[0])*f, y=a[1]+(b[1]-a[1])*f;
+                    if(insideObstacle(x,y,lv)){ hit=new float[]{x,y}; break; }
+                }
+                if(hit!=null){
+                    float[] p=pushOut(hit[0],hit[1],lv);
+                    if(Geo.dist(p[0],p[1],a[0],a[1])>4f && Geo.dist(p[0],p[1],b[0],b[1])>4f){
+                        out.add(p); changed=true;
+                    }
+                }
+                out.add(b);
+            }
+            pts=out;
+            if(!changed) break;
+        }
+        float[] xs=new float[pts.size()], ys=new float[pts.size()];
+        for(int i=0;i<pts.size();i++){ xs[i]=pts.get(i)[0]; ys[i]=pts.get(i)[1]; }
+        return new Route(xs,ys,pts.size());
+    }
+
+    /** Build a drivable route from a finger drag: start at the car, assist, smooth, repair. */
+    public static Route build(float[] px,float[] py,int count,float sx,float sy,Level lv){
+        return build(px,py,count,sx,sy,lv,true,2);
+    }
+
+    public static Route build(float[] px,float[] py,int count,float sx,float sy,Level lv,boolean assistOn,int passes){
+        if(count<1) return null;
+        float[] tx=new float[count+1], ty=new float[count+1];
+        tx[0]=sx; ty[0]=sy;
+        int tn=1;
+        for(int i=0;i<count;i++){
+            if(Geo.dist(tx[tn-1],ty[tn-1],px[i],py[i])<10f) continue;
+            tx[tn]=px[i]; ty[tn]=py[i]; tn++;
+        }
+        if(tn<2) return null;
+        float[] fx=new float[tn], fy=new float[tn];
+        System.arraycopy(tx,0,fx,0,tn); System.arraycopy(ty,0,fy,0,tn);
+        Route r=new Route(fx,fy,tn);
+        if(assistOn) r=assist(r);
+        for(int p=passes; p>=0; p--){
+            Route s=fromTouch(r.xs,r.ys,r.n,p);
+            if(s==null) continue;
+            Route fixed=repair(s,lv);
+            if(fixed!=null) return fixed;
+        }
+        return r;
+    }
 }

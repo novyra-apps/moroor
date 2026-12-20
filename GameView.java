@@ -2,6 +2,7 @@ package app.novyra.moroor;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.media.AudioAttributes;
 import android.media.SoundPool;
@@ -21,6 +22,8 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private int sCrash, sClear, sSet;
     private Vibrator vib;
     private final SharedPreferences prefs;
+    private Bitmap staticCache;
+    private int cacheLevel=-1, cacheW=-1, cacheH=-1;
 
     public GameView(Context ctx){
         super(ctx);
@@ -73,7 +76,17 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             try{
                 c = getHolder().lockCanvas();
                 if(c != null){
-                    painter.paint(new AndroidCanvas(c), game);
+                    if(staticCache == null || cacheLevel != game.levelIndex || cacheW != getWidth() || cacheH != getHeight()){
+                        buildCache();
+                    }
+                    float shx = painter.shakeX(game), shy = painter.shakeY(game);
+                    c.drawColor(0xFFFBFAF7);
+                    c.save();
+                    c.translate(shx,shy);
+                    if(staticCache != null) c.drawBitmap(staticCache,0,0,null);
+                    painter.paintDynamic(new AndroidCanvas(c), game);
+                    c.restore();
+                    painter.paintUI(new AndroidCanvas(c), game);
                 }
             }catch(Exception ignored){
             }finally{
@@ -82,6 +95,18 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
                 }
             }
         }
+    }
+
+    private void buildCache(){
+        int w = getWidth(), h = getHeight();
+        if(w <= 0 || h <= 0) return;
+        if(staticCache != null) staticCache.recycle();
+        staticCache = Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+        Canvas bc = new Canvas(staticCache);
+        painter.layout(w,h);
+        painter.paintStatic(new AndroidCanvas(bc), game);
+        cacheLevel = game.levelIndex;
+        cacheW = w; cacheH = h;
     }
 
     private void step(float dt){
@@ -118,6 +143,8 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
                     else game.abortToPlan();
                     return true;
                 }
+                if(painter.onUndo(x,y) && game.canUndo()){ game.undo(); return true; }
+                if(painter.onClear(x,y) && game.canClear()){ game.clearRoutes(); return true; }
                 if(painter.inBoard(x,y)){
                     game.touchDown(painter.boardX(x), painter.boardY(y));
                     return true;

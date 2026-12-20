@@ -32,6 +32,8 @@ public class Game {
 
     public boolean evCrash, evClear, evSet, evInvalid, evNeedRoutes;
     public int maxLevelReached;
+    public int[] drawOrder=new int[8];
+    public int drawCount=0;
 
     public Game(Level[] levels){
         this.levels=levels;
@@ -46,7 +48,7 @@ public class Game {
         routes=new Route[n]; t=new float[n]; arrived=new boolean[n];
         state=ST_PLAN; playTime=0; crashTimer=0; clearTimer=0; slowMo=false;
         slowA=-1; slowB=-1; crashA=-1; crashB=-1;
-        selected=-1; drawing=false; draftN=0; draftRoute=null; invalidRoute=null; invalidFlash=0; hintTimer=0;
+        selected=-1; drawing=false; draftN=0; draftRoute=null; invalidRoute=null; invalidFlash=0; hintTimer=0; drawCount=0;
     }
 
     public void restartAll(){
@@ -178,7 +180,7 @@ public class Game {
             Level.Car car=level.cars[i];
             float px=car.x, py=car.y;
             float d=Geo.dist(bx,by,px,py);
-            if(d<120f && d<bd){ bd=d; best=i; }
+            if(d<195f && d<bd){ bd=d; best=i; }
         }
         if(best>=0){
             selected=best; drawing=true; draftN=0; invalidRoute=null; invalidFlash=0;
@@ -198,32 +200,75 @@ public class Game {
         addDraft(bx,by);
         drawing=false;
         draftRoute=null;
-        if(draftN<2){ return; }
         int ci=selected;
-        if(ci<0) return;
+        if(ci<0||draftN<1){ draftN=0; return; }
         Level.Car car=level.cars[ci];
-        Route rejected=null;
-        boolean done=false;
-        for(int passes=2; passes>=0 && !done; passes--){
-            Route raw=RouteUtil.fromTouch(draftX,draftY,draftN,passes);
-            if(raw==null) continue;
-            float[] xs=new float[raw.n+1], ys=new float[raw.n+1];
-            xs[0]=car.x; ys[0]=car.y;
-            System.arraycopy(raw.xs,0,xs,1,raw.n);
-            System.arraycopy(raw.ys,0,ys,1,raw.n);
-            Route full=new Route(xs,ys,raw.n+1);
-            if(validate(full,ci)){
-                routes[ci]=RouteUtil.withRunOff(full,car.edge,car.ex,car.ey);
-                evSet=true;
-                done=true;
-            } else if(rejected==null){
-                rejected=full;
+        // forgiveness: if the finger ends near the exit, run the last stretch for him
+        float lx=draftX[draftN-1], ly=draftY[draftN-1];
+        boolean endsAtExit=Geo.dist(lx,ly,car.ex,car.ey)<6f;
+        if(!endsAtExit && Geo.dist(lx,ly,car.ex,car.ey)<270f && clearLine(lx,ly,car.ex,car.ey)){
+            if(draftN<draftX.length){ draftX[draftN]=car.ex; draftY[draftN]=car.ey; draftN++; }
+        }
+        Route chosen=null, rejected=null;
+        for(int variant=0; variant<4 && chosen==null; variant++){
+            boolean assistOn = variant<2;
+            int passes = (variant==0||variant==2)?2:0;
+            Route r=RouteUtil.build(draftX,draftY,draftN,car.x,car.y,level,assistOn,passes);
+            if(r==null) continue;
+            Route full=r;
+            if(Geo.dist(r.endX(),r.endY(),car.ex,car.ey)>3f){
+                float[] xs=new float[r.n+1], ys=new float[r.n+1];
+                System.arraycopy(r.xs,0,xs,0,r.n); System.arraycopy(r.ys,0,ys,0,r.n);
+                xs[r.n]=car.ex; ys[r.n]=car.ey;
+                full=new Route(xs,ys,r.n+1);
             }
+            if(validate(full,ci)) chosen=full;
+            else if(rejected==null) rejected=full;
         }
-        if(!done && rejected!=null){
-            invalidRoute=rejected; invalidFlash=1f; evInvalid=true;
+        if(chosen!=null){
+            routes[ci]=RouteUtil.withRunOff(chosen,car.edge,car.ex,car.ey);
+            noteDrawn(ci);
+            evSet=true;
+        } else if(rejected!=null) {
+            invalidRoute=rejected;
         }
+        boolean ok = chosen!=null;
+        if(!ok){ invalidFlash=1f; evInvalid=true; }
         draftN=0;
+    }
+
+    private void noteDrawn(int ci){
+        for(int i=0;i<drawCount;i++) if(drawOrder[i]==ci){ System.arraycopy(drawOrder,i+1,drawOrder,i,drawCount-i-1); drawCount--; break; }
+        if(drawCount<drawOrder.length) drawOrder[drawCount++]=ci;
+    }
+
+    public boolean canUndo(){ return state==ST_PLAN&&drawCount>0; }
+    public void undo(){
+        if(state!=ST_PLAN||drawCount<=0) return;
+        int i=drawOrder[--drawCount];
+        routes[i]=null;
+        selected=-1;
+    }
+    public boolean canClear(){ return state==ST_PLAN&&drawCount>0; }
+    public void clearRoutes(){
+        if(state!=ST_PLAN) return;
+        for(int i=0;i<routes.length;i++) routes[i]=null;
+        drawCount=0; selected=-1;
+    }
+
+    /** True when a straight run between two points stays clear of obstacles. */
+    public boolean clearLine(float x1,float y1,float x2,float y2){
+        float len=Geo.dist(x1,y1,x2,y2);
+        int steps=Math.max(2,(int)(len/8f));
+        for(int i=0;i<=steps;i++){
+            float f=(float)i/steps;
+            float x=x1+(x2-x1)*f, y=y1+(y2-y1)*f;
+            for(Level.Building b: level.buildings)
+                if(Geo.rectContains(b.x-15,b.y-15,b.w+30,b.h+30,x,y)) return false;
+            for(Level.Island is: level.islands)
+                if(Geo.dist(x,y,is.x,is.y)<is.r+9f) return false;
+        }
+        return true;
     }
 
     private void addDraft(float bx,float by){
@@ -263,5 +308,5 @@ public class Game {
         return true;
     }
 
-    public void setRoute(int i,Route r){ routes[i]=r; }
+    public void setRoute(int i,Route r){ routes[i]=r; if(r!=null) noteDrawn(i); }
 }

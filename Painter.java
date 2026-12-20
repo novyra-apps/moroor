@@ -4,9 +4,10 @@ public class Painter {
     public int w,h;
     public float boardLeft,boardTop,boardSize,scale;
     public float playCx,playCy,playR;
+    public float undoCx,undoCy,clearCx,clearCy,btnR;
     public float topBarH;
 
-    private float[] sxa=new float[2048], sya=new float[2048];
+    private float[] sxa=new float[4096], sya=new float[4096];
 
     public void layout(int w,int h){
         this.w=w; this.h=h;
@@ -21,25 +22,33 @@ public class Painter {
         playR=Math.min(w*0.080f,h*0.047f);
         playCx=w*0.5f;
         playCy=boardTop+boardSize+(h-(boardTop+boardSize))*0.42f;
+        btnR=playR*0.60f;
+        undoCx=playCx-playR*2.35f; undoCy=playCy;
+        clearCx=playCx+playR*2.35f; clearCy=playCy;
     }
 
     public float sx(float bx){ return boardLeft+bx*scale; }
     public float sy(float by){ return boardTop+by*scale; }
     public boolean inBoard(float x,float y){ return x>=boardLeft&&x<=boardLeft+boardSize&&y>=boardTop&&y<=boardTop+boardSize; }
-    public boolean onPlay(float x,float y){ return Geo.dist(x,y,playCx,playCy)<playR*1.25f; }
+    public boolean onPlay(float x,float y){ return Geo.dist(x,y,playCx,playCy)<playR*1.22f; }
+    public boolean onUndo(float x,float y){ return Geo.dist(x,y,undoCx,undoCy)<btnR*1.45f; }
+    public boolean onClear(float x,float y){ return Geo.dist(x,y,clearCx,clearCy)<btnR*1.45f; }
     public float boardX(float screenX){ return (screenX-boardLeft)/scale; }
     public float boardY(float screenY){ return (screenY-boardTop)/scale; }
 
-    public void paint(Canvas2D c,Game g){
+    public float shakeX(Game g){
+        if(g.state!=Game.ST_CRASH) return 0;
+        float k=Math.max(0f,1f-g.crashTimer/0.32f);
+        return (float)Math.sin(g.crashTimer*95f)*7f*k;
+    }
+    public float shakeY(Game g){
+        if(g.state!=Game.ST_CRASH) return 0;
+        float k=Math.max(0f,1f-g.crashTimer/0.32f);
+        return (float)Math.cos(g.crashTimer*81f)*7f*k;
+    }
+
+    public void paintStatic(Canvas2D c,Game g){
         c.fillRect(0,0,w,h,Palette.BG_OUT);
-        float shakeX=0,shakeY=0;
-        if(g.state==Game.ST_CRASH){
-            float k=Math.max(0f,1f-g.crashTimer/0.32f);
-            shakeX=(float)Math.sin(g.crashTimer*95f)*7f*k;
-            shakeY=(float)Math.cos(g.crashTimer*81f)*7f*k;
-        }
-        c.save();
-        c.translate(shakeX,shakeY);
         c.fillRoundRect(boardLeft,boardTop,boardSize,boardSize,boardSize*0.035f,Palette.BG_BOARD);
         c.save();
         c.clipRect(boardLeft,boardTop,boardSize,boardSize);
@@ -48,23 +57,41 @@ public class Painter {
         drawOneWays(c,g);
         drawIslands(c,g);
         drawExits(c,g);
-        drawRoutes(c,g);
-        drawCars(c,g);
         c.restore();
         c.strokeRoundRect(boardLeft,boardTop,boardSize,boardSize,boardSize*0.035f,2f,Palette.BOARD_EDGE);
+    }
+
+    public void paintDynamic(Canvas2D c,Game g){
+        c.save();
+        c.clipRect(boardLeft,boardTop,boardSize,boardSize);
+        drawRoutes(c,g);
+        drawDraft(c,g);
+        drawCars(c,g);
         c.restore();
+        drawCrash(c,g);
+    }
+
+    public void paintUI(Canvas2D c,Game g){
         drawTop(c,g);
         drawPlay(c,g);
-        drawOverlays(c,g);
+        drawSmallButtons(c,g);
+        drawDone(c,g);
+    }
+
+    public void paint(Canvas2D c,Game g){
+        c.save();
+        c.translate(shakeX(g),shakeY(g));
+        paintStatic(c,g);
+        paintDynamic(c,g);
+        c.restore();
+        paintUI(c,g);
     }
 
     private void drawGrid(Canvas2D c){
         int step=50;
-        for(int x=step;x<1000;x+=step){
-            for(int y=step;y<1000;y+=step){
+        for(int x=step;x<1000;x+=step)
+            for(int y=step;y<1000;y+=step)
                 c.fillCircle(sx(x),sy(y),Math.max(1f,0.9f*scale),0x0F000000);
-            }
-        }
     }
 
     private void drawBuildings(Canvas2D c,Game g){
@@ -100,19 +127,14 @@ public class Painter {
             float x=sx(ow.x), y=sy(ow.y), ww=ow.w*scale, hh=ow.h*scale;
             float r=Math.min(ww,hh)*0.35f;
             c.fillRoundRect(x,y,ww,hh,r,Palette.ONEWAY);
-            // chevrons along the direction
             boolean horiz=Math.abs(ow.dx)>Math.abs(ow.dy);
             int count=horiz?4:3;
             for(int i=0;i<count;i++){
                 float f=(i+0.5f)/count;
                 float cx=x+ww*f, cy=y+hh*0.5f;
                 float s=Math.min(ww,hh)*0.16f;
-                float dirx=ow.dx, diry=ow.dy;
-                if(horiz){
-                    c.fillTriangle(cx-dirx*s,cy-s,cx-dirx*s,cy+s,cx+dirx*s,cy,Palette.ONEWAY_MARK);
-                } else {
-                    c.fillTriangle(cx-s,cy-diry*s,cx+s,cy-diry*s,cx,cy+diry*s,Palette.ONEWAY_MARK);
-                }
+                if(horiz) c.fillTriangle(cx-ow.dx*s,cy-s,cx-ow.dx*s,cy+s,cx+ow.dx*s,cy,Palette.ONEWAY_MARK);
+                else      c.fillTriangle(cx-s,cy-ow.dy*s,cx+s,cy-ow.dy*s,cx,cy+ow.dy*s,Palette.ONEWAY_MARK);
             }
         }
     }
@@ -135,7 +157,7 @@ public class Painter {
     }
 
     private void polyScreen(Route r,int n){
-        if(sxa.length<n){ sxa=new float[n+64]; sya=new float[n+64]; }
+        if(sxa.length<n){ sxa=new float[n+128]; sya=new float[n+128]; }
         for(int i=0;i<n;i++){ sxa[i]=sx(r.xs[i]); sya[i]=sy(r.ys[i]); }
     }
 
@@ -144,8 +166,8 @@ public class Painter {
             Route r=g.routes[i];
             if(r==null) continue;
             int col=Palette.car(g.level.cars[i].color);
-            float a=0.42f;
-            if(g.state==Game.ST_PLAN&&g.selected==i) a=0.62f;
+            float a=0.46f;
+            if(g.state==Game.ST_PLAN&&g.selected==i) a=0.66f;
             if(g.state!=Game.ST_PLAN) a=0.30f;
             polyScreen(r,r.n);
             c.strokePolyline(sxa,sya,r.n,17f*scale,Palette.alpha(col,a));
@@ -155,12 +177,22 @@ public class Painter {
             polyScreen(r,r.n);
             c.strokePolyline(sxa,sya,r.n,17f*scale,Palette.alpha(Palette.CRASH,g.invalidFlash));
         }
-        if(g.drawing&&g.draftRoute!=null&&g.selected>=0){
-            Route r=g.draftRoute;
-            int col=Palette.car(g.level.cars[g.selected].color);
-            polyScreen(r,r.n);
-            c.strokePolyline(sxa,sya,r.n,17f*scale,Palette.alpha(col,0.9f));
-        }
+    }
+
+    private void drawDraft(Canvas2D c,Game g){
+        if(!g.drawing||g.selected<0||g.draftN<1) return;
+        int col=Palette.car(g.level.cars[g.selected].color);
+        if(sxa.length<g.draftN+2){ sxa=new float[g.draftN+128]; sya=new float[g.draftN+128]; }
+        for(int i=0;i<g.draftN;i++){ sxa[i]=sx(g.draftX[i]); sya[i]=sy(g.draftY[i]); }
+        c.strokePolyline(sxa,sya,g.draftN,18f*scale,Palette.alpha(col,0.92f));
+        float fx=sx(g.draftX[g.draftN-1]), fy=sy(g.draftY[g.draftN-1]);
+        c.fillCircle(fx,fy,15f*scale,Palette.alpha(col,0.35f));
+        c.fillCircle(fx,fy,9f*scale,Palette.alpha(col,1f));
+        Level.Car car=g.level.cars[g.selected];
+        float[] er=Level.exitRect(car.edge,car.ex,car.ey);
+        float ex=sx(er[0]), ey=sy(er[1]), ew=er[2]*scale, eh=er[3]*scale;
+        float pad=8f*scale+(float)(3f*scale*Math.sin(g.time*6f));
+        c.strokeRoundRect(ex-pad,ey-pad,ew+pad*2,eh+pad*2,Math.min(ew,eh)*0.5f,3f*scale,Palette.alpha(col,0.85f));
     }
 
     private void drawCars(Canvas2D c,Game g){
@@ -174,14 +206,12 @@ public class Painter {
             if(bx<-30||bx>1030||by<-30||by>1030) continue;
             int col=Palette.car(car.color);
             float L=70f*scale, W=40f*scale;
-            float cx=sx(bx), cy=sy(by);
             boolean warn=(g.slowMo&&(i==g.slowA||i==g.slowB));
             c.save();
-            c.translate(cx,cy);
+            c.translate(sx(bx),sy(by));
             c.rotateDeg(hd);
-            if(g.state==Game.ST_PLAN&&g.selected==i){
+            if(g.state==Game.ST_PLAN&&g.selected==i)
                 c.fillRoundRect(-L*0.5f-7*scale,-W*0.5f-7*scale,L+14*scale,W+14*scale,(W*0.5f+7*scale),Palette.alpha(col,0.20f));
-            }
             if(warn){
                 float pulse=0.45f+0.35f*(float)Math.sin(g.time*14f);
                 c.fillRoundRect(-L*0.5f-8*scale,-W*0.5f-8*scale,L+16*scale,W+16*scale,(W*0.5f+8*scale),Palette.alpha(Palette.CRASH,pulse*0.45f));
@@ -193,6 +223,14 @@ public class Painter {
             c.fillCircle(L*0.38f, W*0.24f,W*0.085f,Palette.alpha(0xFFFFFFFF,0.9f));
             c.restore();
         }
+    }
+
+    private void drawCrash(Canvas2D c,Game g){
+        if(g.state!=Game.ST_CRASH) return;
+        float k=Math.min(1f,g.crashTimer/0.30f);
+        float cx=sx(g.crashX), cy=sy(g.crashY);
+        c.strokeCircle(cx,cy,boardSize*0.10f*(0.35f+k*0.9f),boardSize*0.012f,Palette.alpha(Palette.CRASH,0.85f*(1f-k*0.5f)));
+        c.fillCircle(cx,cy,boardSize*0.035f*(0.6f+k*0.6f),Palette.alpha(Palette.CRASH,0.55f*(1f-k)));
     }
 
     private void drawTop(Canvas2D c,Game g){
@@ -214,10 +252,9 @@ public class Painter {
         c.fillCircle(playCx,playCy,playR,bg);
         int fg=0xFFFFFFFF;
         if(playing){
-            // stop glyph: two bars
-            float b=playR*0.22f;
-            c.fillRoundRect(playCx-b*1.1f,playCy-b, b*0.8f,b*2f, b*0.25f, fg);
-            c.fillRoundRect(playCx+b*0.3f,playCy-b, b*0.8f,b*2f, b*0.25f, fg);
+            float b=playR*0.20f;
+            c.fillRoundRect(playCx-b*1.25f,playCy-b, b*0.9f,b*2f, b*0.25f, fg);
+            c.fillRoundRect(playCx+b*0.35f,playCy-b, b*0.9f,b*2f, b*0.25f, fg);
         } else {
             float tr=playR*0.40f;
             c.fillTriangle(playCx-tr*0.62f,playCy-tr,playCx-tr*0.62f,playCy+tr,playCx+tr*1.05f,playCy,fg);
@@ -226,13 +263,25 @@ public class Painter {
         c.drawText(t,playCx,playCy+playR+h*0.034f,h*0.021f,Palette.TEXT_DIM,1,false);
     }
 
-    private void drawOverlays(Canvas2D c,Game g){
-        if(g.state==Game.ST_CRASH){
-            float k=Math.min(1f,g.crashTimer/0.30f);
-            float cx=sx(g.crashX), cy=sy(g.crashY);
-            c.strokeCircle(cx,cy,boardSize*0.10f*(0.35f+k*0.9f),boardSize*0.012f,Palette.alpha(Palette.CRASH,0.85f*(1f-k*0.5f)));
-            c.fillCircle(cx,cy,boardSize*0.035f*(0.6f+k*0.6f),Palette.alpha(Palette.CRASH,0.55f*(1f-k)));
+    private void drawSmallButtons(Canvas2D c,Game g){
+        if(g.state!=Game.ST_PLAN) return;
+        if(g.canUndo()){
+            c.fillCircle(undoCx,undoCy,btnR,0xFFE7E3D9);
+            float a=btnR*0.42f;
+            c.strokeLine(undoCx-a*0.7f,undoCy+a*0.25f,undoCx+a*0.75f,undoCy+a*0.25f,3.2f*scale,Palette.TEXT);
+            c.fillTriangle(undoCx-a*0.7f,undoCy+a*0.25f,undoCx-a*0.05f,undoCy-a*0.45f,undoCx-a*0.05f,undoCy+a*0.95f,Palette.TEXT);
+            c.drawText("تراجع",undoCx,undoCy+btnR+h*0.030f,h*0.018f,Palette.TEXT_DIM,1,false);
         }
+        if(g.canClear()){
+            c.fillCircle(clearCx,clearCy,btnR,0xFFE7E3D9);
+            float a=btnR*0.36f;
+            c.strokeLine(clearCx-a,clearCy-a,clearCx+a,clearCy+a,3.2f*scale,Palette.TEXT);
+            c.strokeLine(clearCx-a,clearCy+a,clearCx+a,clearCy-a,3.2f*scale,Palette.TEXT);
+            c.drawText("مسح",clearCx,clearCy+btnR+h*0.030f,h*0.018f,Palette.TEXT_DIM,1,false);
+        }
+    }
+
+    private void drawDone(Canvas2D c,Game g){
         if(g.state==Game.ST_CLEAR){
             float a=Math.min(1f,g.clearTimer/0.16f);
             c.fillRoundRect(boardLeft+boardSize*0.22f,boardTop+boardSize*0.40f,boardSize*0.56f,boardSize*0.20f,boardSize*0.05f,Palette.alpha(0xFF2FA05A,0.92f*a));
