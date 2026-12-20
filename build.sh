@@ -9,7 +9,7 @@ cd $ROOT
 rm -rf build && mkdir -p build/classes build/dex
 $BT/aapt2 compile --dir res -o build/res.zip
 $BT/aapt2 link -o build/base.apk -I $PLATFORM --manifest AndroidManifest.xml \
-    --min-sdk-version 24 --target-sdk-version 34 --version-code 1 --version-name 0.1.0 \
+    --min-sdk-version 24 --target-sdk-version 34 --version-code 2 --version-name 0.2.0 \
     build/res.zip --auto-add-overlay
 javac -encoding UTF-8 -source 11 -target 11 -classpath $PLATFORM -d build/classes *.java 2>&1 | grep -v 'bootstrap class path' || true
 $BT/d8 --release --min-api 24 --lib $PLATFORM --output build/dex $(find build/classes -name '*.class')
@@ -17,6 +17,6 @@ cd build/dex && zip -q ../base.apk classes.dex && cd $ROOT
 $BT/zipalign -f -p 4 build/base.apk build/aligned.apk
 $BT/apksigner sign --ks "${KEYSTORE:-keystore/moroor.jks}" --ks-pass pass:"$KS_PASS" --key-pass pass:"$KS_PASS" \
     --ks-key-alias moroor --v1-signing-enabled true --v2-signing-enabled true \
-    --out build/moroor-0.1.0.apk build/aligned.apk
-$BT/apksigner verify --print-certs build/moroor-0.1.0.apk | head -8
-ls -la build/moroor-0.1.0.apk
+    --out build/moroor-0.2.0.apk build/aligned.apk
+$BT/apksigner verify --print-certs build/moroor-0.2.0.apk | head -8
+ls -la build/moroor-0.2.0.apk
