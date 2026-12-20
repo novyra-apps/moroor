@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="app.novyra.moroor">
 
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <application
         android:label="مرور"
         android:icon="@mipmap/ic_launcher"
