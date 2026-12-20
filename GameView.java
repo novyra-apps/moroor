@@ -74,7 +74,8 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             step(dt);
             Canvas c = null;
             try{
-                c = getHolder().lockCanvas();
+                try{ c = getHolder().lockHardwareCanvas(); }
+                catch(Exception noHw){ c = getHolder().lockCanvas(); }
                 if(c != null){
                     if(staticCache == null || cacheLevel != game.levelIndex || cacheW != getWidth() || cacheH != getHeight()){
                         buildCache();
