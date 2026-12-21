@@ -9,8 +9,8 @@ public class Solve {
     public static void main(String[] args) throws Exception {
         Level[] levels=Levels.build();
         Game probe=new Game(levels);
-        PrintWriter sol=new PrintWriter(new FileWriter("/downloads/moroor/solutions.txt"));
-        PrintWriter rep=new PrintWriter(new FileWriter("/downloads/moroor/solve-report.txt"));
+        PrintWriter sol=new PrintWriter(new FileWriter("solutions.txt"));
+        PrintWriter rep=new PrintWriter(new FileWriter("solve-report.txt"));
         boolean allOk=true;
         for(int li=0; li<levels.length; li++){
             probe.loadLevel(li);

@@ -282,7 +282,7 @@ public class PlayTest {
 
     static Map<Integer,List<Route>> loadSolutions() throws Exception {
         Map<Integer,List<Route>> map=new HashMap<>();
-        BufferedReader br=new BufferedReader(new FileReader("/downloads/moroor/solutions.txt"));
+        BufferedReader br=new BufferedReader(new FileReader("solutions.txt"));
         String line;
         while((line=br.readLine())!=null){
             if(!line.startsWith("L")) continue;

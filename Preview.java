@@ -8,7 +8,7 @@ import javax.imageio.ImageIO;
 
 public class Preview {
     static final int W=1080, H=1920;
-    static String dir="/downloads/moroor/shots";
+    static String dir="shots";
     static Map<Integer,List<Route>> sol=new HashMap<>();
 
     public static void main(String[] args) throws Exception {
@@ -25,6 +25,7 @@ public class Preview {
         for(int i=0;i<8;i++) m.stars[i]= (i%3==0)?3:((i%3==1)?2:1);
         m.stars[8]=1; m.stars[9]=3;
         m.mapPage=0; m.state=Game.ST_MAP; shot(m,"map_district1");
+        for(int i=0;i<15;i++) m.stars[i]=Math.max(m.stars[i],(i%3==0)?3:((i%3==1)?2:1));
         m.mapPage=2; m.state=Game.ST_MAP; shot(m,"map_district3");
         for(int i=0;i<18;i++) m.stars[i]=Math.max(m.stars[i],1);
         m.stars[18]=3; m.stars[19]=2;
@@ -97,7 +98,7 @@ public class Preview {
     }
 
     static void loadSolutions() throws Exception {
-        BufferedReader br=new BufferedReader(new FileReader("/downloads/moroor/solutions.txt"));
+        BufferedReader br=new BufferedReader(new FileReader("solutions.txt"));
         String line;
         while((line=br.readLine())!=null){
             if(!line.startsWith("L")) continue;

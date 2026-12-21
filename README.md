@@ -1,55 +1,92 @@
-# مرور (Moroor) 1.0.0
+# مرور · Moroor
 
-Draw-the-route traffic puzzle for Android. Tap a car, drag its route to the colour-matched exit,
-lift your finger to commit; press play and every car drives at once. One crash stops the run,
-shows the two guilty cars, and drops you back into planning with the routes kept.
+لعبة ألغاز مرور على أندرويد: ترسم طريق كل سيارة إلى مخرجها بلونها، وبعدها تضغط تشغيل فتمشي كل السيارات مع بعض.
+أي تصادم يوقف الجولة، ويوريك السيارتين الغلطانتين، ويرجّعك للتخطيط مع طرقك محفوظة.
 
-Package `app.novyra.moroor`, minSdk 24, targetSdk 34, portrait, Arabic UI (RTL), no ads, no
-purchases, no network, no analytics, no third-party libraries.
+A draw-the-route traffic puzzle for Android. Drag a route from each car to the exit that matches its
+colour, then press play and every car drives at once. A crash stops the run, shows the two guilty cars,
+and drops you back into planning with your routes kept.
 
-## Content
+- **الإصدار / Version:** 1.0.0
+- **versionCode:** 5
+- **الحزمة / Package:** `app.novyra.moroor`
+- **minSdk 24 · targetSdk 34 · portrait · Arabic UI (RTL)**
+- بلا إعلانات، بلا مشتريات، بلا إنترنت، بلا مكتبات خارجية.
+  No ads, no purchases, no network, no third-party libraries.
 
-- **22 levels in four pages of the map**: الحي الأول (1-6), الحي الثاني (7-12),
-  الحي الثالث (13-18, trucks, couriers and boom gates), تحديات (19-22, the same boards twisted).
-- **Three car types**: sedan, truck (long, slow, bigger footprint) and courier (small, fast).
-- **Road elements**: buildings, roundabout islands, one-way streets, boom gates that open and
-  close on a timer, and shards to collect on the way.
-- **Three missions per level**: finish without a crash, collect every shard, beat the par time.
-  Stars are 1 for a clear, 2 for two missions, 3 for all three.
-- **Screens**: title, paged level map with district progress, settings (sound, haptics, reset),
-  pause (resume / restart / map), clear card with the three missions, end-of-game summary.
-- Progress, stars and settings persist across restarts.
+---
 
-## Build
+## العربية
 
-    ANDROID_SDK=/path/to/android-sdk JAVA_HOME=/path/to/jdk17 \
-    KS_PASS=<keystore password> ./build.sh
+### المحتوى
+- ٢٢ مرحلة في أربع صفحات: الحي الأول (١-٦)، الحي الثاني (٧-١٢)، الحي الثالث (١٣-١٨)، وتحديات (١٩-٢٢).
+- ثلاثة أنواع مركبات: سيارة عادية، شاحنة (أطول وأبطأ ومساحتها أكبر)، وسريع (أصغر وأسرع).
+- عناصر الطريق: مبانٍ، جزيرة دوّار، شارع باتجاه واحد، بوابات تفتح وتقفل بمؤقت، وجواهر تُجمع بالمرور عليها.
+- ثلاث مهمات لكل مرحلة: بدون تصادم، كل الجواهر، وأسرع من الوقت المطلوب. النجوم: نجمة للإنهاء،
+  نجمتان لمهمتين، ثلاث لثلاث مهمات.
+- شاشات: البداية، خريطة المراحل بالنجوم، الإعدادات (الصوت، الاهتزاز، تصفير التقدّم)، الإيقاف المؤقت،
+  بطاقة إنهاء المرحلة بالمهمات، وشاشة النهاية. التقدّم والنجوم والإعدادات محفوظة.
 
-`build.sh` compiles with `aapt2`, `javac`, `d8`, `zipalign` and `apksigner`; it needs
-`build-tools;34.0.0` and `platforms;android-34`. The release keystore is **not** in this
-repository; pass its path with `KEYSTORE=/path/to/moroor.jks`.
+### البناء
+1. جهّز JDK 17 و Android SDK فيه `build-tools;34.0.0` و `platforms;android-34`.
+2. الأيقونات محفوظة في جذر المستودع باسم `ic_launcher_<density>.png`؛ السكربت `prepare-res.sh` ينسخها
+   إلى `res/mipmap-*` (لأن رفع ملفات الويب على GitHub لا ينشئ مجلدات).
+3. شغّل:
 
-## Test (desktop JVM, no device needed)
+       ANDROID_SDK=/path/to/android-sdk JAVA_HOME=/path/to/jdk17 \
+       KEYSTORE=/path/to/release.jks KS_PASS=<password> ./build.sh
 
-    ./test.sh        # compiles the core + desktop harness and runs every check
+   الناتج: `build/moroor-1.0.0.apk`.
 
-- `desktop/Solve.java` searches a plan for every level (car routes + timing) and writes
-  `solutions.txt`; it proves each board is solvable, that every shard is reachable and that the
-  par time can be beaten.
-- `desktop/PlayTest.java` replays every level through the real touch API (`touchDown/Move/Up`),
-  then checks missions, stars, gates, car types, crash/retry, screens, save/resume and the
-  hit boxes of every button.
-- `desktop/Preview.java` renders every screen to `shots/*.png` with a Java2D implementation of
-  the same `Canvas2D` interface the phone uses, so layout can be inspected without a device.
+مفتاح التوقيع **غير موجود** في هذا المستودع، ولا ملف APK. البناء يحتاج مفتاح الإصدار من مالك المشروع.
 
-## Verified / not verified
+### الاختبار بدون جهاز
+    ./test.sh
 
-Verified on the JVM harness (336 checks): every level is solvable with a drawn route, all
-missions and star rules behave, gates block a car while closed, trucks and couriers differ in
-footprint, pause freezes the simulation, progress survives a restart, and every on-screen
-button's hit box is where it is drawn.
+- `Solve.java` يبحث عن حل لكل مرحلة ويكتب `solutions.txt`: يثبت أن كل لوحة قابلة للحل، وكل جوهرة يمكن
+  الوصول إليها، وأن الوقت المطلوب يمكن التغلب عليه.
+- `PlayTest.java` يعيد لعب كل مرحلة عبر كود اللمس الحقيقي (touchDown/touchMove/touchUp) ثم يفحص
+  المهمات والنجوم والبوابات وأنواع المركبات والتصادم والإيقاف والحفظ وكل أزرار الشاشات.
+- `Preview.java` يرسم كل الشاشات إلى `shots/*.png` بنفس واجهة الرسم `Canvas2D` المستخدمة على الهاتف.
 
-Not verified: nothing has run on a physical Android device or emulator in this environment.
-The Android drawing path (`AndroidCanvas`), the sound synthesis (`Sfx`) and the surface loop
-(`GameView`) compile against android.jar and mirror the desktop renderer, but real-device
-timing, haptics and audio still need one run on a phone.
+---
+
+## English
+
+### What is in it
+- 22 levels on four map pages: district 1 (1-6), district 2 (7-12), district 3 (13-18, trucks, couriers
+  and boom gates) and 4 challenges (19-22) that twist earlier boards.
+- Three car types: sedan, truck (long, slow, bigger footprint) and courier (small, fast).
+- Road elements: buildings, roundabout islands, one-way streets, boom gates on a timer, and shards.
+- Three missions per level: no crash, all shards, under par. Stars: 1 for a clear, 2 for two missions,
+  3 for all three.
+- Screens: title, paged level map with stars and district progress, settings (sound, haptics, reset),
+  pause, clear card with the missions, end-of-game summary. Progress, stars and settings persist.
+
+### Build
+1. Install JDK 17 and an Android SDK with `build-tools;34.0.0` and `platforms;android-34`.
+2. The launcher icons live at the repository root as `ic_launcher_<density>.png`; `prepare-res.sh`
+   copies them into `res/mipmap-*` (the GitHub web upload cannot create folders).
+3. Build:
+
+       ANDROID_SDK=/path/to/android-sdk JAVA_HOME=/path/to/jdk17 \
+       KEYSTORE=/path/to/release.jks KS_PASS=<password> ./build.sh
+
+   Output: `build/moroor-1.0.0.apk`.
+
+No signing key and no APK are committed to this repository; the release key stays with the project owner.
+
+### Test without a device
+    ./test.sh
+
+- `Solve.java` searches a plan for every level and writes `solutions.txt`: it proves each board is
+  solvable, every shard is reachable and every par time can be beaten.
+- `PlayTest.java` replays every level through the real touch API, then checks missions, stars, gates,
+  car types, crash/retry, pause, save/resume and the hit box of every button.
+- `Preview.java` renders every screen to `shots/*.png` through the same `Canvas2D` interface the phone
+  uses, so layout can be checked without a device.
+
+### Layout note
+The repository is flat (sources at the root, package `app.novyra.moroor`) because it is maintained
+through the GitHub web upload page, which cannot create directories. `build.sh` lists the app sources
+explicitly; the desktop harness files in the same folder are not part of the APK.
