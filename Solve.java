@@ -11,37 +11,38 @@ public class Solve {
         Game probe=new Game(levels);
         PrintWriter sol=new PrintWriter(new FileWriter("/downloads/moroor/solutions.txt"));
         PrintWriter rep=new PrintWriter(new FileWriter("/downloads/moroor/solve-report.txt"));
+        boolean allOk=true;
         for(int li=0; li<levels.length; li++){
             probe.loadLevel(li);
             Level lv=levels[li];
             int n=lv.cars.length;
             List<List<Route>> cands=new ArrayList<>();
             for(int i=0;i<n;i++) cands.add(candidates(probe,lv,i));
-            int[] pick=search(probe,lv,cands,16f);
-            if(pick==null) pick=search(probe,lv,cands,8f);
-            if(pick==null) pick=search(probe,lv,cands,0f);
-            StringBuilder line=new StringBuilder("L"+(li+1)+" cars="+n);
+            Plan plan=search(lv,cands);
+            StringBuilder line=new StringBuilder("L"+(li+1)+" ["+lv.name+"] cars="+n);
             for(int i=0;i<n;i++) line.append(" c").append(i).append("=").append(cands.get(i).size());
-            if(pick==null){
+            if(plan==null){
                 line.append("  --> NO SOLUTION");
+                allOk=false;
                 System.out.println(line);
             } else {
-                float total=0; StringBuilder sb=new StringBuilder();
-                StringBuilder lens=new StringBuilder();
+                StringBuilder sb=new StringBuilder();
                 for(int i=0;i<n;i++){
-                    Route r=cands.get(i).get(pick[i]);
-                    total+=r.length; lens.append(Math.round(r.length)).append(" ");
+                    Route r=cands.get(i).get(plan.idx[i]);
                     sb.append("L"+(li+1)+" car"+i+":");
                     for(int k=0;k<r.n;k++) sb.append(String.format("%.1f,%.1f;",r.xs[k],r.ys[k]));
                     sb.append("\n");
                 }
-                line.append("  --> solved total=").append(Math.round(total)).append("  lens=").append(lens);
-                System.out.println(line);
                 sol.print(sb);
+                float suggest=Math.max(4f,Math.round(plan.dur*1.18f*2f)/2f);
+                line.append(String.format("  --> ok dur=%.2fs par=%.1f par~%.1f shards=%d/%d margin=%.0f",plan.dur,lv.par,suggest,plan.shards,lv.shards.length,plan.margin));
+                if(plan.dur>lv.par) line.append("  ** PAR TOO TIGHT");
+                if(plan.shards<lv.shards.length) line.append("  ** SHARDS UNREACHABLE");
+                System.out.println(line);
+                if(plan.dur>lv.par||plan.shards<lv.shards.length) allOk=false;
             }
             rep.println(line);
         }
-        // geometry sanity: no car starts inside an obstacle, no car sits on another car's exit
         for(int li=0; li<levels.length; li++){
             Level lv=levels[li];
             for(int i=0;i<lv.cars.length;i++){
@@ -56,33 +57,42 @@ public class Solve {
                     if(j==i) continue;
                     if(Geo.dist(c.x,c.y,lv.cars[j].ex,lv.cars[j].ey)<95)
                         System.out.println("WARN L"+(li+1)+" car"+i+" starts on car"+j+" exit");
+                    if(Geo.dist(c.x,c.y,lv.cars[j].x,lv.cars[j].y)<lv.cars[i].radius()+lv.cars[j].radius()+14)
+                        System.out.println("WARN L"+(li+1)+" car"+i+" starts too close to car"+j);
                 }
                 for(Level.Building b: lv.buildings)
                     if(Geo.rectContains(b.x,b.y,b.w,b.h,c.ex,c.ey))
                         System.out.println("WARN L"+(li+1)+" car"+i+" exit inside building");
             }
-        }
-        sol.close();
-        // naive straight-line plan per level (for the slow-motion preview)
-        PrintWriter nav=new PrintWriter(new FileWriter("/downloads/moroor/naive.txt"));
-        for(int li=0; li<levels.length; li++){
-            Game gp=new Game(levels); gp.loadLevel(li);
-            Level lv=levels[li];
-            int bad=0;
-            for(int i=0;i<lv.cars.length;i++){
-                Level.Car car=lv.cars[i];
-                Route r=RouteUtil.line(car.x,car.y,car.ex,car.ey);
-                if(!gp.validate(r,i)) bad++;
-                gp.setRoute(i,RouteUtil.withRunOff(r,car.edge,car.ex,car.ey));
+            for(Level.Shard sh: lv.shards){
+                boolean blocked=false;
+                for(Level.Building b: lv.buildings) if(Geo.rectContains(b.x-10,b.y-10,b.w+20,b.h+20,sh.x,sh.y)) blocked=true;
+                for(Level.Island is: lv.islands) if(Geo.dist(sh.x,sh.y,is.x,is.y)<is.r+14) blocked=true;
+                if(blocked) System.out.println("WARN L"+(li+1)+" shard "+sh.x+","+sh.y+" sits in an obstacle");
             }
-            int[] col=gp.predict(30f);
-            nav.println("L"+(li+1)+" naiveInvalid="+bad+" naiveCollides="+(col!=null));
         }
-        nav.close();
-        rep.close();
+        // per-shard reachability: is any candidate route of any car within 30 units of it?
+        for(int li=0; li<levels.length; li++){
+            Level lv=levels[li];
+            for(int s=0;s<lv.shards.length;s++){
+                Level.Shard sh=lv.shards[s];
+                boolean reach=false;
+                Game gp=new Game(levels); gp.loadLevel(li);
+                for(int ci=0;ci<lv.cars.length && !reach;ci++){
+                    for(Route r: candidates(gp,lv,ci)){
+                        for(int k=0;k<r.n-1 && !reach;k++){
+                            if(Geo.segPointDist(r.xs[k],r.ys[k],r.xs[k+1],r.ys[k+1],sh.x,sh.y)<42f) reach=true;
+                        }
+                    }
+                }
+                if(!reach) System.out.println("SHARD L"+(li+1)+" #"+s+" ("+sh.x+","+sh.y+") no candidate route passes it");
+            }
+        }
+        sol.close(); rep.close();
+        System.out.println(allOk?"ALL LEVELS OK":"SOME LEVELS NEED WORK");
     }
 
-    // ------------- candidates -------------
+    static class Plan { int[] idx; float dur; int shards; float margin; }
 
     static List<Route> candidates(Game probe,Level lv,int ci){
         ArrayList<Route> all=new ArrayList<>();
@@ -94,19 +104,26 @@ public class Solve {
                 addPoly(all,seen,probe,lv,ci,new float[]{car.x,wx,car.ex},new float[]{car.y,wy,car.ey});
             }
         }
-        Route direct=astarPts(lv,car.x,car.y,car.ex,car.ey,null);
-        if(direct!=null) addRoute(all,seen,probe,lv,ci,stringPull(lv,ci,direct));
+        Route direct=astarPts(lv,car.x,car.y,car.ex,car.ey);
+        if(direct!=null) addRoute(all,seen,probe,lv,ci,stringPull(lv,direct));
         for(int wx=140; wx<=860; wx+=240){
             for(int wy=140; wy<=860; wy+=240){
                 if(blockedAt(lv,wx,wy)) continue;
-                Route a=astarPts(lv,car.x,car.y,wx,wy,null);
-                Route b=astarPts(lv,wx,wy,car.ex,car.ey,null);
+                Route a=astarPts(lv,car.x,car.y,wx,wy);
+                Route b=astarPts(lv,wx,wy,car.ex,car.ey);
                 if(a==null||b==null) continue;
-                addRoute(all,seen,probe,lv,ci,stringPull(lv,ci,join(a,b)));
+                addRoute(all,seen,probe,lv,ci,stringPull(lv,join(a,b)));
             }
         }
         all.sort((x,y)->Float.compare(x.length,y.length));
-        if(all.size()>14) all=new ArrayList<>(all.subList(0,14));
+        if(all.size()>18) all=new ArrayList<>(all.subList(0,18));
+        // routes that detour through each shard are always kept
+        for(Level.Shard sh: lv.shards){
+            Route a=astarPts(lv,car.x,car.y,sh.x,sh.y);
+            Route b=astarPts(lv,sh.x,sh.y,car.ex,car.ey);
+            if(a==null||b==null) continue;
+            addRoute(all,seen,probe,lv,ci,join(stringPull(lv,a),stringPull(lv,b)));
+        }
         return all;
     }
 
@@ -149,7 +166,7 @@ public class Solve {
 
     static class PQItem { float f; int idx; PQItem(float f,int i){this.f=f;this.idx=i;} }
 
-    static Route astarPts(Level lv,float fx,float fy,float tx,float ty,float[] penalty){
+    static Route astarPts(Level lv,float fx,float fy,float tx,float ty){
         int sx=clampI((int)(fx/CELL)), sy=clampI((int)(fy/CELL));
         int gx=clampI((int)(tx/CELL)), gy=clampI((int)(ty/CELL));
         float[] dist=new float[G*G];
@@ -177,7 +194,7 @@ public class Solve {
                 }
                 float step=(k>=4)?1.4142f:1f;
                 int ni=ny*G+nx;
-                float nd=dist[cur]+step+(penalty==null?0f:penalty[ni]*0.02f);
+                float nd=dist[cur]+step;
                 if(nd<dist[ni]){
                     dist[ni]=nd; prev[ni]=cur;
                     pq.add(new PQItem(nd+(float)Math.hypot(gx-nx,gy-ny),ni));
@@ -214,7 +231,7 @@ public class Solve {
         return true;
     }
 
-    static Route stringPull(Level lv,int ci,Route r){
+    static Route stringPull(Level lv,Route r){
         ArrayList<float[]> pts=new ArrayList<>();
         int i=0;
         while(i<r.n-1){
@@ -229,38 +246,105 @@ public class Solve {
         return new Route(xs,ys,pts.size());
     }
 
-    // ------------- search -------------
+    static boolean passes(Route r,Level.Shard sh){
+        for(int k=0;k<r.n-1;k++) if(Geo.segPointDist(r.xs[k],r.ys[k],r.xs[k+1],r.ys[k+1],sh.x,sh.y)<42f) return true;
+        return false;
+    }
 
-    static int[] search(Game probe,Level lv,List<List<Route>> cands,float margin){
+    /** Force one car through a shard route, then randomise the rest. */
+    static Plan targeted(Level lv,List<List<Route>> cands,float margin){
         int n=lv.cars.length;
-        int[] idx=new int[n];
-        // all shortest
-        if(simulate(lv,cands,idx,margin)) return idx.clone();
-        Random rnd=new Random(4242);
-        int[] best=null; float bestLen=Float.MAX_VALUE;
-        for(int trial=0;trial<4000;trial++){
-            for(int i=0;i<n;i++){
-                int m=cands.get(i).size();
-                if(m==0) return null;
-                // bias towards short routes
-                int k=(int)(Math.pow(rnd.nextFloat(),1.6f)*m);
-                if(k>=m) k=m-1;
-                idx[i]=k;
-            }
-            if(simulate(lv,cands,idx,margin)){
-                float total=0; for(int i=0;i<n;i++) total+=cands.get(i).get(idx[i]).length;
-                if(total<bestLen){ bestLen=total; best=idx.clone(); }
+        Plan best=null;
+        for(int s=0;s<lv.shards.length;s++){
+            Level.Shard sh=lv.shards[s];
+            for(int ci=0;ci<n;ci++){
+                for(int k=0;k<cands.get(ci).size();k++){
+                    Route fixed=cands.get(ci).get(k);
+                    if(!passes(fixed,sh)) continue;
+                    int[] idx=new int[n];
+                    idx[ci]=k;
+                    Random rnd=new Random(1000+s*37+ci*11+k);
+                    for(int trial=0;trial<300;trial++){
+                        for(int i=0;i<n;i++){
+                            if(i==ci) continue;
+                            int m=cands.get(i).size();
+                            idx[i]=(int)(Math.pow(rnd.nextFloat(),1.7f)*m);
+                            if(idx[i]>=m) idx[i]=m-1;
+                        }
+                        Res r=simulate(lv,cands,idx,margin);
+                        if(!r.ok) continue;
+                        if(best==null || r.shards>best.shards || (r.shards==best.shards&&r.dur<best.dur)){
+                            best=new Plan(); best.idx=idx.clone(); best.dur=r.dur; best.shards=r.shards; best.margin=margin;
+                            if(best.shards==lv.shards.length) return best;
+                        }
+                    }
+                }
             }
         }
         return best;
     }
 
-    static boolean simulate(Level lv,List<List<Route>> cands,int[] idx,float margin){
+    static Plan search(Level lv,List<List<Route>> cands){
+        float[] margins={2f,6f,10f};
+        Plan best=null;
+        for(float margin: margins){
+            Plan p=searchOne(lv,cands,margin);
+            if(p!=null){
+                p.margin=margin;
+                if(best==null) best=p;
+                else if(p.shards>best.shards || (p.shards==best.shards&&p.dur<best.dur)) best=p;
+                if(best.shards==lv.shards.length) return best;
+            }
+        }
+        if(best==null||best.shards<lv.shards.length){
+            Plan p=targeted(lv,cands,2f);
+            if(p!=null && (best==null || p.shards>best.shards)) best=p;
+        }
+        return best;
+    }
+
+    static Plan searchOne(Level lv,List<List<Route>> cands,float margin){
+        int n=lv.cars.length;
+        for(List<Route> c: cands) if(c.isEmpty()) return null;
+        int[] idx=new int[n];
+        Plan best=null;
+        Res r=simulate(lv,cands,idx,margin);
+        if(r.ok){ best=new Plan(); best.idx=idx.clone(); best.dur=r.dur; best.shards=r.shards; }
+        if(best!=null&&best.shards==lv.shards.length) return best;
+        Random rnd=new Random(4242);
+        for(int trial=0;trial<2500;trial++){
+            for(int i=0;i<n;i++){
+                int m=cands.get(i).size();
+                int k=(int)(Math.pow(rnd.nextFloat(),1.7f)*m);
+                if(k>=m) k=m-1;
+                idx[i]=k;
+            }
+            r=simulate(lv,cands,idx,margin);
+            if(!r.ok) continue;
+            if(best==null || r.shards>best.shards || (r.shards==best.shards && r.dur<best.dur)){
+                best=new Plan(); best.idx=idx.clone(); best.dur=r.dur; best.shards=r.shards;
+                if(best.shards==lv.shards.length && trial>300) return best;
+            }
+        }
+        return best;
+    }
+
+    static class Res { boolean ok; float dur; int shards; }
+
+    static Res simulate(Level lv,List<List<Route>> cands,int[] idx,float margin){
+        Res res=new Res();
         int n=lv.cars.length;
         Route[] rs=new Route[n];
         for(int i=0;i<n;i++) rs[i]=cands.get(i).get(idx[i]);
         float[] t=new float[n]; boolean[] arrived=new boolean[n];
-        float dt=1f/60f, play=0f, limit=40f;
+        boolean[] got=new boolean[lv.shards.length];
+        float dt=1f/60f, play=0f;
+        float limit=0f;
+        for(int i=0;i<n;i++){
+            float tt=lv.cars[i].delay+rs[i].length/lv.cars[i].speed;
+            if(tt>limit) limit=tt;
+        }
+        limit+=0.5f;
         while(play<limit){
             play+=dt;
             for(int i=0;i<n;i++){
@@ -270,17 +354,29 @@ public class Solve {
                     if(t[i]>=rs[i].length-0.001f) arrived[i]=true;
                 }
             }
+            for(int s=0;s<lv.shards.length;s++){
+                if(got[s]) continue;
+                Level.Shard sh=lv.shards[s];
+                for(int i=0;i<n;i++){
+                    if(Geo.dist(rs[i].xAt(t[i]),rs[i].yAt(t[i]),sh.x,sh.y)<42f){ got[s]=true; break; }
+                }
+            }
             for(int i=0;i<n;i++){
                 if(arrived[i]) continue;
+                float xi=rs[i].xAt(t[i]), yi=rs[i].yAt(t[i]);
+                for(Level.Gate g: lv.gates){
+                    if(g.closedAt(play) && xi>=g.x-lv.cars[i].radius()*0.7f && xi<=g.x+g.w+lv.cars[i].radius()*0.7f
+                        && yi>=g.y-lv.cars[i].radius()*0.7f && yi<=g.y+g.h+lv.cars[i].radius()*0.7f) return res;
+                }
                 for(int j=i+1;j<n;j++){
                     if(arrived[j]) continue;
-                    if(Geo.dist(rs[i].xAt(t[i]),rs[i].yAt(t[i]),rs[j].xAt(t[j]),rs[j].yAt(t[j]))<Game.CAR_R*2f+margin) return false;
+                    if(Geo.dist(xi,yi,rs[j].xAt(t[j]),rs[j].yAt(t[j]))<lv.cars[i].radius()+lv.cars[j].radius()+margin) return res;
                 }
             }
             boolean all=true;
             for(int i=0;i<n;i++) if(!arrived[i]){ all=false; break; }
-            if(all) return true;
+            if(all){ res.ok=true; res.dur=play; for(boolean b: got) if(b) res.shards++; return res; }
         }
-        return false;
+        return res;
     }
 }

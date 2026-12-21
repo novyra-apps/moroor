@@ -1,48 +1,55 @@
-# مرور — Moroor
+# مرور (Moroor) 1.0.0
 
-Draw each car's route before it moves, then watch all of them drive at once. Cars must reach their colour-matched exits without touching.
+Draw-the-route traffic puzzle for Android. Tap a car, drag its route to the colour-matched exit,
+lift your finger to commit; press play and every car drives at once. One crash stops the run,
+shows the two guilty cars, and drops you back into planning with the routes kept.
 
-Android prototype (portrait, one thumb). Java only, no libraries, no network, no ads, no analytics.
+Package `app.novyra.moroor`, minSdk 24, targetSdk 34, portrait, Arabic UI (RTL), no ads, no
+purchases, no network, no analytics, no third-party libraries.
 
-## Play
+## Content
 
-1. Tap a car, drag a route to its coloured exit, lift to commit.
-2. Draw a route for every car.
-3. Press تشغيل (play). All cars drive their own routes at their own speed.
-4. A crash slows down the last moment so you can see which two cars met, then puts you back in planning with your routes kept — redraw the one car that was wrong and press play again.
-
-Rules the board enforces while you draw:
-
-- Routes cannot cross a building or the roundabout island.
-- A one-way street cannot be driven against its arrows (crossing it is fine).
-- A route must start at its car and end inside that car's exit.
-
-## Levels
-
-12 hand-built levels: 2 cars with no crossing (1), a forced crossing (2), a roundabout (3), a one-way street (4), roundabout + one-way (5), four cars in one street (6), five cars around a roundabout (7), a car that arrives late (8), two one-way streets (9), roundabout + junction (10), two late cars (11), everything at once (12).
+- **22 levels in four pages of the map**: الحي الأول (1-6), الحي الثاني (7-12),
+  الحي الثالث (13-18, trucks, couriers and boom gates), تحديات (19-22, the same boards twisted).
+- **Three car types**: sedan, truck (long, slow, bigger footprint) and courier (small, fast).
+- **Road elements**: buildings, roundabout islands, one-way streets, boom gates that open and
+  close on a timer, and shards to collect on the way.
+- **Three missions per level**: finish without a crash, collect every shard, beat the par time.
+  Stars are 1 for a clear, 2 for two missions, 3 for all three.
+- **Screens**: title, paged level map with district progress, settings (sound, haptics, reset),
+  pause (resume / restart / map), clear card with the three missions, end-of-game summary.
+- Progress, stars and settings persist across restarts.
 
 ## Build
 
-The repo is the flat source layout: every `.java` file sits at the root because it was uploaded through the GitHub web UI. Nothing depends on the directory layout.
+    ANDROID_SDK=/path/to/android-sdk JAVA_HOME=/path/to/jdk17 \
+    KS_PASS=<keystore password> ./build.sh
 
-```bash
-export ANDROID_SDK=$HOME/Android/Sdk      # build-tools 34.0.0 + platform android-34
-export KEYSTORE=/path/to/moroor.jks KS_PASS=...   # your own signing key
-./build.sh
-```
+`build.sh` compiles with `aapt2`, `javac`, `d8`, `zipalign` and `apksigner`; it needs
+`build-tools;34.0.0` and `platforms;android-34`. The release keystore is **not** in this
+repository; pass its path with `KEYSTORE=/path/to/moroor.jks`.
 
-`build.sh` runs aapt2 → javac → d8 → zipalign → apksigner and writes `build/moroor-0.1.0.apk`.
+## Test (desktop JVM, no device needed)
 
-## How it is put together
+    ./test.sh        # compiles the core + desktop harness and runs every check
 
-- `Levels.java` — the 12 boards: cars (start, heading, speed, delay, exit), buildings, islands, one-way streets.
-- `Game.java` — state machine (plan → play → crash → plan, clear → next level), route validation, collision detection, the look-ahead that triggers slow motion before an impact, instant retry.
-- `RouteUtil.java` — turns raw finger points into a drivable route (jitter filter, Chaikin smoothing, resampling). If a smoothed route would clip an obstacle, `Game` retries with less smoothing before rejecting it.
-- `Painter.java` — everything drawn, through the tiny `Canvas2D` interface.
-- `AndroidCanvas.java` — `Canvas2D` on Android `Canvas`.
-- `GameView.java` — SurfaceView render loop, touch handling, haptics, synthesised impact sounds (`Sfx.java`), saved progress.
-- Desktop harness (no Android needed): `Java2DCanvas.java` + `Preview.java` render any level to a PNG, `Solve.java` proves every level is solvable (A* routes + a randomised search for a collision-free combination), `PlayTest.java` plays all 12 levels through the real touch and rule code.
+- `desktop/Solve.java` searches a plan for every level (car routes + timing) and writes
+  `solutions.txt`; it proves each board is solvable, that every shard is reachable and that the
+  par time can be beaten.
+- `desktop/PlayTest.java` replays every level through the real touch API (`touchDown/Move/Up`),
+  then checks missions, stars, gates, car types, crash/retry, screens, save/resume and the
+  hit boxes of every button.
+- `desktop/Preview.java` renders every screen to `shots/*.png` with a Java2D implementation of
+  the same `Canvas2D` interface the phone uses, so layout can be inspected without a device.
 
-## Verification done
+## Verified / not verified
 
-`./test.sh` plays all 12 levels through the real input path (touch down / move / up), and checks: every drawn route is accepted, every level clears, the crash path detects a collision, slow motion engages before it, retry takes 0.43 s, routes survive a crash, a route against a one-way is rejected, play is blocked until every car has a route, and stop returns to planning with routes kept.
+Verified on the JVM harness (336 checks): every level is solvable with a drawn route, all
+missions and star rules behave, gates block a car while closed, trucks and couriers differ in
+footprint, pause freezes the simulation, progress survives a restart, and every on-screen
+button's hit box is where it is drawn.
+
+Not verified: nothing has run on a physical Android device or emulator in this environment.
+The Android drawing path (`AndroidCanvas`), the sound synthesis (`Sfx`) and the surface loop
+(`GameView`) compile against android.jar and mirror the desktop renderer, but real-device
+timing, haptics and audio still need one run on a phone.

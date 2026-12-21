@@ -1,113 +1,119 @@
 import app.novyra.moroor.*;
-import java.awt.*;
+import java.awt.Color;
+import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.*;
 import java.util.*;
 import javax.imageio.ImageIO;
 
 public class Preview {
+    static final int W=1080, H=1920;
+    static String dir="/downloads/moroor/shots";
+    static Map<Integer,List<Route>> sol=new HashMap<>();
+
     public static void main(String[] args) throws Exception {
-        int li=Integer.parseInt(args[0])-1;
-        String mode=args[1];
-        float target=Float.parseFloat(args[2]);
-        String out=args[3];
-        int W=Integer.getInteger("w",1080), H=Integer.getInteger("h",1920);
-
+        new File(dir).mkdirs();
+        loadSolutions();
         Level[] levels=Levels.build();
-        Game g=new Game(levels);
-        g.loadLevel(li);
 
-        if(mode.equals("menu")){
-            g.openMenu();
-            g.stars[0]=3; g.stars[1]=2; g.stars[2]=3; g.stars[3]=1; g.stars[4]=2; g.stars[5]=3; g.stars[6]=2;
-            g.levelIndex=6;
-            Painter pm=new Painter(); pm.layout(W,H);
-            BufferedImage im0=new BufferedImage(W,H,BufferedImage.TYPE_INT_RGB);
-            Graphics2D gr0=im0.createGraphics();
-            gr0.setColor(new Color(0xFFFBFAF7)); gr0.fillRect(0,0,W,H);
-            pm.paintStatic(new Java2DCanvas(gr0),g);
-            pm.paintDynamic(new Java2DCanvas(gr0),g);
-            pm.paintUI(new Java2DCanvas(gr0),g);
-            gr0.dispose();
-            ImageIO.write(im0,"png",new File(out));
-            System.out.println("wrote "+out+" (menu)");
-            return;
-        }
-        boolean useSolution = !(mode.equals("naive")||mode.equals("crash")||mode.equals("slow"));
-        if(useSolution) loadSolution(g,li);
-        else {
+        Game t=new Game(levels); t.attach(new Store.Memory());
+        for(int i=0;i<6;i++) t.stars[i]=3;
+        t.stars[6]=2; t.stars[7]=1;
+        shot(t,"title");
+
+        Game m=new Game(levels); m.attach(new Store.Memory());
+        for(int i=0;i<8;i++) m.stars[i]= (i%3==0)?3:((i%3==1)?2:1);
+        m.stars[8]=1; m.stars[9]=3;
+        m.mapPage=0; m.state=Game.ST_MAP; shot(m,"map_district1");
+        m.mapPage=2; m.state=Game.ST_MAP; shot(m,"map_district3");
+        for(int i=0;i<18;i++) m.stars[i]=Math.max(m.stars[i],1);
+        m.stars[18]=3; m.stars[19]=2;
+        m.mapPage=3; m.state=Game.ST_MAP; shot(m,"map_challenges");
+
+        Game s=new Game(levels); s.attach(new Store.Memory());
+        s.state=Game.ST_SETTINGS; shot(s,"settings");
+
+        Game g=plan(levels,12,"l13_plan");
+        shot(g,"l13_plan");
+        playTo(g,0.9f);
+        shot(g,"l13_play");
+
+        Game g2=plan(levels,17,"l18_plan");
+        shot(g2,"l18_plan");
+        playTo(g2,1.4f);
+        shot(g2,"l18_play");
+
+        Game g3=plan(levels,4,"l5_plan");
+        shot(g3,"l5_plan");
+
+        Game c=plan(levels,12,"clear");
+        c.startPlay();
+        float tt=0;
+        while(tt<40 && c.state!=Game.ST_CLEAR && c.state!=Game.ST_CRASH){ c.update(1f/60f); tt+=1f/60f; }
+        c.clearTimer=0.6f; c.lastStars=3; c.lastNoCrash=true; c.lastAllShards=true; c.lastUnderPar=true;
+        c.state=Game.ST_CLEAR;
+        shot(c,"clear");
+
+        Game p=plan(levels,12,"pause");
+        p.state=Game.ST_PAUSED;
+        shot(p,"pause");
+
+        Game f=new Game(levels); f.attach(new Store.Memory());
+        for(int i=0;i<levels.length;i++) f.stars[i]= (i%4==0)?2:3;
+        f.state=Game.ST_FINISH; shot(f,"finish");
+    }
+
+    static Game plan(Level[] levels,int li,String tag){
+        Game g=new Game(levels); g.attach(new Store.Memory()); g.loadLevel(li);
+        List<Route> rs=sol.get(li+1);
+        if(rs!=null){
             for(int i=0;i<g.level.cars.length;i++){
-                Level.Car c=g.level.cars[i];
-                Route r=RouteUtil.line(c.x,c.y,c.ex,c.ey);
-                g.setRoute(i,RouteUtil.withRunOff(r,c.edge,c.ex,c.ey));
+                Route r=rs.get(i);
+                if(r==null) continue;
+                Level.Car car=g.level.cars[i];
+                g.setRoute(i,RouteUtil.withRunOff(r,car.edge,car.ex,car.ey));
             }
         }
+        return g;
+    }
 
+    static void playTo(Game g,float t){
+        g.startPlay();
+        float x=0;
+        while(x<t && g.state==Game.ST_PLAY){ g.update(1f/60f); x+=1f/60f; }
+    }
+
+    static void shot(Game g,String name) throws Exception {
         Painter p=new Painter();
         p.layout(W,H);
-
-        if(mode.equals("draw")){
-            // pretend a thumb is mid-drag on car 0
-            Level.Car c=g.level.cars[0];
-            Route sol=g.routes[0];
-            g.routes[0]=null;
-            g.touchDown(c.x,c.y);
-            for(int k=1;k<sol.n*3/4;k++){
-                g.touchMove(sol.xAt(sol.length*k/(sol.n*3/4f)),sol.yAt(sol.length*k/(sol.n*3/4f)));
-            }
-        } else if(mode.equals("invalid")){
-            Level.Car c=g.level.cars[0];
-            g.routes[0]=null;
-            g.touchDown(c.x,c.y);
-            // drag straight through the middle of the board (hits whatever is there)
-            for(int k=1;k<=20;k++){
-                float f=k/20f;
-                g.touchMove(c.x+(500-c.x)*f, c.y+(500-c.y)*f);
-            }
-            g.touchUp(500,500);
-        } else if(!mode.equals("plan")){
-            g.startPlay();
-            float dt=1f/60f; float t=0;
-            while(t<40f){
-                g.update(dt); t+=dt;
-                if(mode.equals("crash")&&g.state==Game.ST_CRASH&&g.crashTimer>0.10f) break;
-                if(mode.equals("slow")&&g.slowMo&&g.state==Game.ST_PLAY&&t>target) break;
-                if(mode.equals("play")&&t>=target) break;
-                if(mode.equals("clear")&&g.state==Game.ST_CLEAR){ for(int q=0;q<12;q++) g.update(1f/60f); break; }
-            }
-        }
-
         BufferedImage img=new BufferedImage(W,H,BufferedImage.TYPE_INT_RGB);
         Graphics2D gr=img.createGraphics();
         gr.setColor(new Color(0xFFFBFAF7));
         gr.fillRect(0,0,W,H);
         p.paint(new Java2DCanvas(gr),g);
         gr.dispose();
-        ImageIO.write(img,"png",new File(out));
-        System.out.println("wrote "+out+"  state="+g.state+" level="+(g.levelIndex+1)+" slowMo="+g.slowMo);
+        ImageIO.write(img,"png",new File(dir+"/"+name+".png"));
+        System.out.println("wrote "+name+".png");
     }
 
-    static void loadSolution(Game g,int li){
-        try{
-            BufferedReader br=new BufferedReader(new FileReader("/downloads/moroor/solutions.txt"));
-            String line;
-            while((line=br.readLine())!=null){
-                if(!line.startsWith("L"+(li+1)+" car")) continue;
-                int colon=line.indexOf(':');
-                int carIdx=Integer.parseInt(line.substring(("L"+(li+1)+" car").length(),colon));
-                String[] pts=line.substring(colon+1).split(";");
-                float[] xs=new float[pts.length], ys=new float[pts.length];
-                int n=0;
-                for(String pt: pts){
-                    if(pt.trim().isEmpty()) continue;
-                    String[] xy=pt.split(",");
-                    xs[n]=Float.parseFloat(xy[0]); ys[n]=Float.parseFloat(xy[1]); n++;
-                }
-                Route r=new Route(xs,ys,n);
-                Level.Car c=g.level.cars[carIdx];
-                g.setRoute(carIdx,RouteUtil.withRunOff(r,c.edge,c.ex,c.ey));
-            }
-            br.close();
-        }catch(Exception e){ System.out.println("solution load failed: "+e); }
+    static void loadSolutions() throws Exception {
+        BufferedReader br=new BufferedReader(new FileReader("/downloads/moroor/solutions.txt"));
+        String line;
+        while((line=br.readLine())!=null){
+            if(!line.startsWith("L")) continue;
+            int sp=line.indexOf(' ');
+            int li=Integer.parseInt(line.substring(1,sp));
+            int cpos=line.indexOf(" car");
+            int colon=line.indexOf(':');
+            int ci=Integer.parseInt(line.substring(cpos+4,colon));
+            String[] pts=line.substring(colon+1).split(";");
+            float[] xs=new float[pts.length], ys=new float[pts.length]; int n=0;
+            for(String pt:pts){ if(pt.trim().isEmpty()) continue; String[] xy=pt.split(","); xs[n]=Float.parseFloat(xy[0]); ys[n]=Float.parseFloat(xy[1]); n++; }
+            sol.computeIfAbsent(li,k->new ArrayList<>());
+            List<Route> list=sol.get(li);
+            while(list.size()<=ci) list.add(null);
+            list.set(ci,new Route(xs,ys,n));
+        }
+        br.close();
     }
 }

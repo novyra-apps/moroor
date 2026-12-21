@@ -17,6 +17,7 @@ public final class Sfx {
         else if(name.equals("clear")) data = clear();
         else if(name.equals("select")) data = select();
         else if(name.equals("play")) data = play();
+        else if(name.equals("star")) data = star();
         else data = set();
         try{
             FileOutputStream out = new FileOutputStream(f);
@@ -63,6 +64,19 @@ public final class Sfx {
         for(int i=0;i<n;i++){
             float t = i/(float)RATE;
             s[i] = (float)Math.sin(2*Math.PI*1500*t) * (float)Math.exp(-t*55) * 0.5f;
+        }
+        return s;
+    }
+
+    private static float[] star(){
+        int n=(int)(RATE*0.36f);
+        float[] s=new float[n];
+        for(int i=0;i<n;i++){
+            float t=i/(float)RATE;
+            float v=(float)Math.sin(2*Math.PI*1568*t)*(float)Math.exp(-t*7)*0.45f;
+            v+=(float)Math.sin(2*Math.PI*2093*t)*(float)Math.exp(-t*9)*0.30f;
+            v+=(float)Math.sin(2*Math.PI*2637*t)*(float)Math.exp(-t*13)*0.18f;
+            s[i]=v;
         }
         return s;
     }

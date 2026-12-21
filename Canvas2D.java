@@ -9,6 +9,7 @@ public interface Canvas2D {
     void strokeLine(float x1,float y1,float x2,float y2,float w,int color);
     void strokePolyline(float[] xs,float[] ys,int n,float w,int color);
     void fillTriangle(float x1,float y1,float x2,float y2,float x3,float y3,int color);
+    void fillPolygon(float[] xs,float[] ys,int n,int color);
     void drawText(String text,float x,float y,float size,int color,int align,boolean bold);
     void save();
     void restore();

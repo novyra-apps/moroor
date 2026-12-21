@@ -6,7 +6,7 @@ import java.util.ArrayDeque;
 public class Java2DCanvas implements Canvas2D {
     private final Graphics2D g;
     private final ArrayDeque<Object[]> stack = new ArrayDeque<>();
-    private String fontFamily = "DejaVu Sans";
+    private String fontFamily = "Noto Sans Arabic";
 
     public Java2DCanvas(Graphics2D g){
         this.g = g;
@@ -44,6 +44,13 @@ public class Java2DCanvas implements Canvas2D {
         g.setColor(col(c));
         Path2D.Float p=new Path2D.Float(); p.moveTo(x1,y1); p.lineTo(x2,y2); p.lineTo(x3,y3); p.closePath();
         g.fill(p);
+    }
+    public void fillPolygon(float[] xs,float[] ys,int n,int c){
+        if(n<3) return;
+        g.setColor(col(c));
+        Path2D.Float p=new Path2D.Float(); p.moveTo(xs[0],ys[0]);
+        for(int i=1;i<n;i++) p.lineTo(xs[i],ys[i]);
+        p.closePath(); g.fill(p);
     }
     public void drawText(String text,float x,float y,float size,int c,int align,boolean bold){
         g.setColor(col(c));

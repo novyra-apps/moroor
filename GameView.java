@@ -21,7 +21,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private Thread thread;
     private volatile boolean running;
     private SoundPool pool;
-    private int sCrash, sClear, sSet, sSelect, sPlay;
+    private int sCrash, sClear, sSet, sSelect, sPlay, sStar;
     private Vibrator vib;
     private final SharedPreferences prefs;
     private Bitmap staticCache;
@@ -34,7 +34,10 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         setKeepScreenOn(true);
         prefs = ctx.getSharedPreferences("moroor", Context.MODE_PRIVATE);
         game = new Game(Levels.build());
-        loadStars();
+        game.attach(new Store(){
+            public String get(String k,String d){ return prefs.getString(k,d); }
+            public void put(String k,String v){ prefs.edit().putString(k,v).apply(); }
+        });
 
         AudioAttributes attrs = new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_GAME)
@@ -47,24 +50,10 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             sSet    = pool.load(Sfx.ensure(ctx,"set").getAbsolutePath(),1);
             sSelect = pool.load(Sfx.ensure(ctx,"select").getAbsolutePath(),1);
             sPlay   = pool.load(Sfx.ensure(ctx,"play").getAbsolutePath(),1);
-        }catch(Exception e){ sCrash = sClear = sSet = sSelect = sPlay = 0; }
+            sStar   = pool.load(Sfx.ensure(ctx,"star").getAbsolutePath(),1);
+        }catch(Exception e){ sCrash = sClear = sSet = sSelect = sPlay = sStar = 0; }
         vib = (Vibrator) ctx.getSystemService(Context.VIBRATOR_SERVICE);
     }
-
-    private void loadStars(){
-        String s = prefs.getString("stars","");
-        String[] parts = s.isEmpty()? new String[0] : s.split(",");
-        for(int i=0;i<parts.length && i<game.stars.length;i++){
-            try{ game.stars[i]=Integer.parseInt(parts[i].trim()); }catch(Exception ignored){}
-        }
-    }
-    private void saveStars(){
-        StringBuilder sb=new StringBuilder();
-        for(int i=0;i<game.stars.length;i++){ if(i>0) sb.append(','); sb.append(game.stars[i]); }
-        prefs.edit().putString("stars",sb.toString()).apply();
-    }
-
-    // ---------------- surface ----------------
 
     public void surfaceCreated(SurfaceHolder h){
         running = true;
@@ -74,11 +63,16 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
 
     public void surfaceChanged(SurfaceHolder h,int format,int w,int hgt){
         painter.layout(w,hgt);
+        cacheKey = -1;
     }
 
     public void surfaceDestroyed(SurfaceHolder h){
         running = false;
         try{ if(thread != null) thread.join(600); }catch(Exception ignored){}
+    }
+
+    public void onHostPause(){
+        if(game.state==Game.ST_PLAY||game.state==Game.ST_PLAN) game.pause();
     }
 
     public void run(){
@@ -104,13 +98,17 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         }
     }
 
+    private int currentKey(){
+        return game.state*100000 + game.levelIndex*1000 + game.mapPage*10 + (game.dirty%7);
+    }
+
     private void drawFrame(){
         Canvas c = null;
         try{
             try{ c = getHolder().lockHardwareCanvas(); }
             catch(Exception noHw){ c = getHolder().lockCanvas(); }
             if(c != null){
-                int key = game.state*1000 + game.levelIndex;
+                int key = currentKey();
                 if(staticCache == null || cacheKey != key || cacheW != getWidth() || cacheH != getHeight()) buildCache(key);
                 float shx = painter.shakeX(game), shy = painter.shakeY(game);
                 c.drawColor(0xFFFBFAF7);
@@ -146,61 +144,97 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         if(game.evSet){ game.evSet=false; play(sSet,0.85f); buzz(12,120); }
         if(game.evPlay){ game.evPlay=false; play(sPlay,0.9f); buzz(16,150); }
         if(game.evCrash){ game.evCrash=false; play(sCrash,1f); buzz(38,220); }
-        if(game.evClear){ game.evClear=false; play(sClear,0.9f); buzz(20,170); saveStars(); }
+        if(game.evClear){ game.evClear=false; play(sClear,0.9f); buzz(20,170); }
+        if(game.evStar){ game.evStar=false; play(sStar,0.8f); }
         if(game.evInvalid){ game.evInvalid=false; buzz(24,110); }
         if(game.evNeedRoutes){ game.evNeedRoutes=false; buzz(16,90); }
+        if(game.evLocked){ game.evLocked=false; buzz(26,120); }
     }
 
-    private void play(int id,float vol){ if(pool != null && id != 0) pool.play(id,vol,vol,1,0,1f); }
+    private void play(int id,float vol){ if(game.soundOn && pool != null && id != 0) pool.play(id,vol,vol,1,0,1f); }
 
     private void buzz(int ms,int amp){
-        if(vib == null || !vib.hasVibrator()) return;
+        if(!game.hapticsOn || vib == null || !vib.hasVibrator()) return;
         try{
             if(Build.VERSION.SDK_INT >= 26) vib.vibrate(VibrationEffect.createOneShot(ms,amp));
             else vib.vibrate(ms);
         }catch(Exception ignored){}
     }
 
-    // ---------------- input ----------------
-
     public boolean onTouchEvent(MotionEvent e){
         float x = e.getX(), y = e.getY();
         switch(e.getActionMasked()){
             case MotionEvent.ACTION_DOWN:
-                if(game.state == Game.ST_MENU){
-                    int tile = painter.menuTileAt(x,y);
-                    if(tile >= 0){
-                        if(game.isUnlocked(tile)){ game.loadLevel(tile); play(sSelect,0.7f); buzz(10,110); }
-                        else { buzz(26,120); }
-                    }
-                    return true;
+                return tap(x,y);
+            case MotionEvent.ACTION_MOVE:
+                if(game.state == Game.ST_PLAN){
+                    if(painter.inBoard(x,y)) game.touchMove(painter.boardX(x), painter.boardY(y));
+                    else game.touchMove(painter.boardX(Math.max(painter.boardLeft,Math.min(painter.boardLeft+painter.boardSize,x))),
+                                        painter.boardY(Math.max(painter.boardTop, Math.min(painter.boardTop+painter.boardSize,y))));
                 }
-                if(painter.onBack(x,y) && game.state == Game.ST_PLAN){ game.openMenu(); return true; }
+                return true;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                if(game.state == Game.ST_PLAN) game.touchUp(painter.boardX(x), painter.boardY(y));
+                return true;
+        }
+        return super.onTouchEvent(e);
+    }
+
+    private boolean tap(float x,float y){
+        switch(game.state){
+            case Game.ST_TITLE:
+                if(painter.onTitlePlay(x,y)){ game.openMap(); play(sSelect,0.8f); buzz(10,110); }
+                else if(painter.onTitleSettings(x,y)){ game.openSettings(Game.ST_TITLE); }
+                return true;
+            case Game.ST_MAP:
+                if(painter.onBack(x,y)){ game.openTitle(); return true; }
+                if(painter.onNextPage(x,y)){ game.nextPage(); return true; }
+                if(painter.onPrevPage(x,y)){ game.prevPage(); return true; }
+                int slot=painter.menuTileAt(x,y);
+                if(slot>=0){
+                    int li=game.levelOnPage(game.mapPage,slot);
+                    if(li>=0){
+                        if(game.isUnlocked(li)){ game.loadLevel(li); play(sSelect,0.75f); buzz(10,110); }
+                        else { game.evLocked=true; }
+                    }
+                }
+                return true;
+            case Game.ST_SETTINGS:
+                if(painter.onBack(x,y)){ game.closeSettings(); return true; }
+                int row=painter.settingsRowAt(x,y);
+                if(row==0){ game.toggleSound(); play(sSelect,0.7f); }
+                else if(row==1){ game.toggleHaptics(); buzz(14,120); }
+                else if(row==2){ game.resetProgress(); }
+                return true;
+            case Game.ST_FINISH:
+                if(painter.onFinishBack(x,y)) game.openMap();
+                return true;
+            case Game.ST_PAUSED:
+                int b=painter.pauseButtonAt(x,y);
+                if(b==0){ game.resume(); }
+                else if(b==1){ game.restartLevel(); }
+                else if(b==2){ game.backToMap(); }
+                return true;
+            case Game.ST_CLEAR:
+                if(painter.onNext(x,y)||painter.inCard(x,y)){ game.advance(); play(sSelect,0.8f); }
+                else if(painter.onCardMap(x,y)){ game.backToMap(); }
+                return true;
+            default:
+                if(painter.onBack(x,y)&&game.state==Game.ST_PLAN){ game.backToMap(); return true; }
+                if(painter.onPause(x,y)){ game.pause(); return true; }
                 if(painter.onPlay(x,y)){
-                    if(game.state == Game.ST_PLAN) game.startPlay();
-                    else if(game.state == Game.ST_DONE) game.openMenu();
+                    if(game.state==Game.ST_PLAN) game.startPlay();
                     else game.abortToPlan();
                     return true;
                 }
-                if(painter.onUndo(x,y) && game.canUndo()){ game.undo(); play(sSet,0.6f); return true; }
-                if(painter.onClear(x,y) && game.canClear()){ game.clearRoutes(); buzz(14,110); return true; }
-                if(painter.inBoard(x,y)){
+                if(painter.onUndo(x,y)&&game.canUndo()){ game.undo(); play(sSet,0.6f); return true; }
+                if(painter.onClear(x,y)&&game.canClear()){ game.clearRoutes(); buzz(14,110); return true; }
+                if(game.state==Game.ST_PLAN&&painter.inBoard(x,y)){
                     game.touchDown(painter.boardX(x), painter.boardY(y));
                     return true;
                 }
                 return true;
-            case MotionEvent.ACTION_MOVE:
-                if(game.state == Game.ST_MENU) return true;
-                if(painter.inBoard(x,y)) game.touchMove(painter.boardX(x), painter.boardY(y));
-                else game.touchMove(painter.boardX(Math.max(painter.boardLeft,Math.min(painter.boardLeft+painter.boardSize,x))),
-                                    painter.boardY(Math.max(painter.boardTop, Math.min(painter.boardTop+painter.boardSize,y))));
-                return true;
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                if(game.state == Game.ST_MENU) return true;
-                game.touchUp(painter.boardX(x), painter.boardY(y));
-                return true;
         }
-        return super.onTouchEvent(e);
     }
 }

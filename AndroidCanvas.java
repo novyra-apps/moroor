@@ -58,6 +58,15 @@ public class AndroidCanvas implements Canvas2D {
         p.setStyle(Paint.Style.FILL); p.setColor(color);
         c.drawPath(path,p);
     }
+    public void fillPolygon(float[] xs,float[] ys,int n,int color){
+        if(n<3) return;
+        path.reset();
+        path.moveTo(xs[0],ys[0]);
+        for(int i=1;i<n;i++) path.lineTo(xs[i],ys[i]);
+        path.close();
+        p.setStyle(Paint.Style.FILL); p.setColor(color);
+        c.drawPath(path,p);
+    }
     public void drawText(String text,float x,float y,float size,int color,int align,boolean bold){
         p.setStyle(Paint.Style.FILL); p.setColor(color); p.setTextSize(size);
         p.setTypeface(bold?Typeface.DEFAULT_BOLD:Typeface.DEFAULT);

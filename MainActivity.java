@@ -39,6 +39,7 @@ public class MainActivity extends Activity {
 
     protected void onPause(){
         super.onPause();
+        if(view != null) view.onHostPause();
     }
 
     public void onWindowFocusChanged(boolean has){
