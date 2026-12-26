@@ -33,12 +33,20 @@ and drops you back into planning with your routes kept.
    إلى `res/mipmap-*` (لأن رفع ملفات الويب على GitHub لا ينشئ مجلدات).
 3. شغّل:
 
-       ANDROID_SDK=/path/to/android-sdk JAVA_HOME=/path/to/jdk17 \
-       KEYSTORE=/path/to/release.jks KS_PASS=<password> ./build.sh
+       ANDROID_HOME=/path/to/android-sdk ./build.sh
 
    الناتج: `build/moroor-1.0.0.apk`.
 
-مفتاح التوقيع **غير موجود** في هذا المستودع، ولا ملف APK. البناء يحتاج مفتاح الإصدار من مالك المشروع.
+- السكربت بياخد الـSDK من `ANDROID_HOME` (أو `ANDROID_SDK_ROOT`، أو `~/Android/Sdk`)، وبيختار أحدث
+  `platforms/*/android.jar` وأحدث `build-tools/*/` لحاله. للتحكم اليدوي: `ANDROID_JAR` و`ANDROID_BUILD_TOOLS`.
+- بدون مفتاح توقيع بيبني APK غير موقّع وبيحذّر، بدل ما يوقف. للتوقيع:
+
+       KEYSTORE=/path/to/release.jks KS_PASS=<password> ./build.sh
+
+- رقم النسخة مكتوب بمكان واحد: `AndroidManifest.xml` (`versionCode 5` / `versionName 1.0.0`)،
+  والسكربت يقرأه من هناك ويسمّي الملف عليه، فما بيصير ملف اسمه غير رقمه.
+
+مفتاح التوقيع **غير موجود** في هذا المستودع، ولا ملف APK.
 
 ### الاختبار بدون جهاز
     ./test.sh
@@ -69,10 +77,19 @@ and drops you back into planning with your routes kept.
    copies them into `res/mipmap-*` (the GitHub web upload cannot create folders).
 3. Build:
 
-       ANDROID_SDK=/path/to/android-sdk JAVA_HOME=/path/to/jdk17 \
-       KEYSTORE=/path/to/release.jks KS_PASS=<password> ./build.sh
+       ANDROID_HOME=/path/to/android-sdk ./build.sh
 
    Output: `build/moroor-1.0.0.apk`.
+
+- `build.sh` reads the SDK from `ANDROID_HOME` (or `ANDROID_SDK_ROOT`, or `~/Android/Sdk`) and picks the
+  newest `platforms/*/android.jar` and `build-tools/*/` itself. Override with `ANDROID_JAR` and
+  `ANDROID_BUILD_TOOLS` if you keep them elsewhere.
+- Without a signing key it still builds, unsigned, and says so. To sign:
+
+       KEYSTORE=/path/to/release.jks KS_PASS=<password> ./build.sh
+
+- The version lives in one place, `AndroidManifest.xml` (`versionCode 5` / `versionName 1.0.0`); the script
+  reads it from there and names the APK after it, so a file name and its manifest cannot disagree.
 
 No signing key and no APK are committed to this repository; the release key stays with the project owner.
 

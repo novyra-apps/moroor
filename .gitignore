@@ -1,0 +1,7 @@
+# build output (build.sh writes build/ and res/; test.sh writes out/, shots/, solutions.txt)
+build/
+out/
+res/
+shots/
+solutions.txt
+solve-report.txt
