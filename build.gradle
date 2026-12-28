@@ -1,0 +1,5 @@
+// Root build: the Android application module lives in app/.
+// The game is a flat Java tree at the repo root; app/build.gradle points the source sets at it.
+plugins {
+    id 'com.android.application' version '8.7.3' apply false
+}

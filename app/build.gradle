@@ -1,0 +1,92 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'app.novyra.moroor'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+
+    defaultConfig {
+        applicationId 'app.novyra.moroor'
+        minSdk 24
+        targetSdk 34
+        // versionCode and versionName come from AndroidManifest.xml, the same file build.sh reads.
+    }
+
+    // Nothing moves: the sources are the Java files at the repo root, the icons are turned into
+    // res/ by prepare-res.sh, and the desktop harness files stay out of the app.
+    sourceSets {
+        main {
+            manifest.srcFile '../AndroidManifest.xml'
+            java.srcDirs = ['..']
+            java.exclude 'PlayTest.java', 'Preview.java', 'Java2DCanvas.java', 'Solve.java'
+            java.exclude 'build/**', '.gradle/**', 'app/**', 'out/**'
+            res.srcDirs = ['../res']
+        }
+    }
+
+    buildTypes {
+        debug { }
+        release { minifyEnabled false }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+
+    lint { abortOnError false }
+}
+
+// res/ is generated from the icon PNGs and is gitignored, so a fresh clone has none:
+// generate it before anything reads it.
+tasks.register('prepareRes', Exec) {
+    group = 'build'
+    description = 'Builds res/ from the icon PNGs (prepare-res.sh).'
+    workingDir = rootProject.projectDir
+    commandLine 'bash', 'prepare-res.sh'
+    doFirst { logger.lifecycle('generating res/ from the icon PNGs') }
+}
+
+tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn 'prepareRes' }
+
+// The desktop checks mirror test.sh: compile the Android-free core plus the Java2D canvas and the
+// two tools, solve every level (writes solutions.txt), then replay every level through the touch API.
+// Nothing here touches android.jar, so the desktop path is the one that runs.
+def desktopClasses = layout.buildDirectory.dir('desktop-suite')
+
+tasks.register('compileDesktopSuite', JavaCompile) {
+    group = 'verification'
+    source = files('../Canvas2D.java', '../Game.java', '../Geo.java', '../Level.java', '../Levels.java',
+                   '../Painter.java', '../Palette.java', '../Route.java', '../RouteUtil.java', '../Store.java',
+                   '../Java2DCanvas.java', '../Solve.java', '../PlayTest.java')
+    classpath = files()
+    destinationDirectory.set(desktopClasses)
+    options.encoding = 'UTF-8'
+    options.compilerArgs << '-nowarn'
+}
+
+tasks.register('solveLevels', JavaExec) {
+    group = 'verification'
+    description = 'Solves every level and writes solutions.txt (test.sh step one).'
+    dependsOn 'compileDesktopSuite'
+    mainClass.set('Solve')
+    classpath = files(desktopClasses)
+    workingDir = layout.buildDirectory.dir('desktop-run').get().asFile
+    doFirst { workingDir.mkdirs() }
+    jvmArgs '-Djava.awt.headless=true'
+}
+
+tasks.register('desktopSuite', JavaExec) {
+    group = 'verification'
+    description = 'Replays every level through the touch API (test.sh step two).'
+    dependsOn 'solveLevels'
+    mainClass.set('PlayTest')
+    classpath = files(desktopClasses)
+    workingDir = layout.buildDirectory.dir('desktop-run').get().asFile
+    doFirst { workingDir.mkdirs() }
+    jvmArgs '-Djava.awt.headless=true'
+}
+
+tasks.matching { it.name == 'test' }.configureEach { dependsOn 'desktopSuite' }

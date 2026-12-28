@@ -5,3 +5,6 @@ res/
 shots/
 solutions.txt
 solve-report.txt
+
+.gradle/
+local.properties
